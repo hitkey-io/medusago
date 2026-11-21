@@ -1421,171 +1421,11 @@
       ]
     },
     {
-      "serviceName": "pricing",
-      "primaryKeys": [
-        "id"
-      ],
-      "schema": "\n    scalar DateTime\n    scalar JSON\n    directive @enumValue(value: String) on ENUM_VALUE\n  \n      \n      type PriceSet {\n        id: ID!\nprices: [Price]!\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      enum PriceListStatusEnum {\n  ACTIVE @enumValue(value: \"active\")\n  DRAFT @enumValue(value: \"draft\")\n}\nenum PriceListTypeEnum {\n  SALE @enumValue(value: \"sale\")\n  OVERRIDE @enumValue(value: \"override\")\n}\n      type PriceList {\n        id: ID!\ntitle: String!\ndescription: String!\nstatus: PriceListStatusEnum!\ntype: PriceListTypeEnum!\nstarts_at: DateTime\nends_at: DateTime\nrules_count: Int\nprices: [Price]!\nprice_list_rules: [PriceListRule]!\nmetadata: JSON\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      \n      type Price {\n        id: ID!\ntitle: String\ncurrency_code: String!\namount: Float!\nmin_quantity: Float\nmax_quantity: Float\nrules_count: Int\nprice_set_id: String!\nprice_set: PriceSet!\nprice_rules: [PriceRule]!\nprice_list_id: String\nprice_list: PriceList\nraw_amount: JSON!\nraw_min_quantity: JSON\nraw_max_quantity: JSON\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      \n      type PricePreference {\n        id: ID!\nattribute: String!\nvalue: String\nis_tax_inclusive: Boolean!\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    ",
-      "idPrefixToEntityName": {
-        "pset": "PriceSet",
-        "plist": "PriceList",
-        "prule": "PriceRule",
-        "price": "Price",
-        "prpref": "PricePreference"
-      },
-      "linkableKeys": {
-        "price_set_id": "PriceSet",
-        "price_list_id": "PriceList",
-        "price_id": "Price",
-        "price_preference_id": "PricePreference"
-      },
-      "alias": [
-        {
-          "name": [
-            "price_set",
-            "price_sets"
-          ],
-          "entity": "PriceSet",
-          "__internal": {
-            "crossjoinable": [
-              "id",
-              "created_at",
-              "updated_at",
-              "deleted_at"
-            ],
-            "tableName": "price_set",
-            "relations": {
-              "prices": {
-                "entity": "Price",
-                "foreignKey": "price_set_id",
-                "foreignKeyOwner": "target",
-                "isList": true
-              }
-            }
-          },
-          "args": {
-            "methodSuffix": "PriceSets"
-          }
-        },
-        {
-          "name": [
-            "price_list",
-            "price_lists"
-          ],
-          "entity": "PriceList",
-          "__internal": {
-            "crossjoinable": [
-              "id",
-              "title",
-              "description",
-              "status",
-              "type",
-              "starts_at",
-              "ends_at",
-              "rules_count",
-              "metadata",
-              "created_at",
-              "updated_at",
-              "deleted_at"
-            ],
-            "tableName": "price_list",
-            "relations": {
-              "prices": {
-                "entity": "Price",
-                "foreignKey": "price_list_id",
-                "foreignKeyOwner": "target",
-                "isList": true
-              },
-              "price_list_rules": {
-                "entity": "PriceListRule",
-                "foreignKey": "price_list_id",
-                "foreignKeyOwner": "target",
-                "isList": true
-              }
-            }
-          },
-          "args": {
-            "methodSuffix": "PriceLists"
-          }
-        },
-        {
-          "name": [
-            "price",
-            "prices"
-          ],
-          "entity": "Price",
-          "__internal": {
-            "crossjoinable": [
-              "id",
-              "title",
-              "currency_code",
-              "amount",
-              "min_quantity",
-              "max_quantity",
-              "rules_count",
-              "price_set_id",
-              "price_list_id",
-              "raw_amount",
-              "raw_min_quantity",
-              "raw_max_quantity",
-              "created_at",
-              "updated_at",
-              "deleted_at"
-            ],
-            "tableName": "price",
-            "relations": {
-              "price_set": {
-                "entity": "PriceSet",
-                "foreignKey": "price_set_id",
-                "foreignKeyOwner": "self"
-              },
-              "price_rules": {
-                "entity": "PriceRule",
-                "foreignKey": "price_id",
-                "foreignKeyOwner": "target",
-                "isList": true
-              },
-              "price_list": {
-                "entity": "PriceList",
-                "foreignKey": "price_list_id",
-                "foreignKeyOwner": "self"
-              }
-            }
-          },
-          "args": {
-            "methodSuffix": "Prices"
-          }
-        },
-        {
-          "name": [
-            "price_preference",
-            "price_preferences"
-          ],
-          "entity": "PricePreference",
-          "__internal": {
-            "crossjoinable": [
-              "id",
-              "attribute",
-              "value",
-              "is_tax_inclusive",
-              "created_at",
-              "updated_at",
-              "deleted_at"
-            ],
-            "tableName": "price_preference"
-          },
-          "args": {
-            "methodSuffix": "PricePreferences"
-          }
-        }
-      ]
-    },
-    {
       "serviceName": "promotion",
       "primaryKeys": [
         "id"
       ],
-      "schema": "\n    scalar DateTime\n    scalar JSON\n    directive @enumValue(value: String) on ENUM_VALUE\n  \n      enum PromotionTypeEnum {\n  STANDARD @enumValue(value: \"standard\")\n  BUYGET @enumValue(value: \"buyget\")\n}\nenum PromotionStatusEnum {\n  DRAFT @enumValue(value: \"draft\")\n  ACTIVE @enumValue(value: \"active\")\n  INACTIVE @enumValue(value: \"inactive\")\n}\nextend type ApplicationMethod {\n  promotion: Promotion!\n}\n      type Promotion {\n        id: ID!\ncode: String!\nis_automatic: Boolean!\nis_tax_inclusive: Boolean!\nlimit: Int\nused: Int!\ntype: PromotionTypeEnum!\nstatus: PromotionStatusEnum!\ncampaign_id: String\ncampaign: Campaign\napplication_method: ApplicationMethod\nrules: [PromotionRule]!\nmetadata: JSON\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      enum ApplicationMethodTypeEnum {\n  FIXED @enumValue(value: \"fixed\")\n  PERCENTAGE @enumValue(value: \"percentage\")\n}\nenum ApplicationMethodTargetTypeEnum {\n  ORDER @enumValue(value: \"order\")\n  SHIPPING_METHODS @enumValue(value: \"shipping_methods\")\n  ITEMS @enumValue(value: \"items\")\n}\nenum ApplicationMethodAllocationEnum {\n  EACH @enumValue(value: \"each\")\n  ACROSS @enumValue(value: \"across\")\n  ONCE @enumValue(value: \"once\")\n}\n      type ApplicationMethod {\n        id: ID!\nvalue: Float\ncurrency_code: String\nmax_quantity: Int\napply_to_quantity: Int\nbuy_rules_min_quantity: Int\ntype: ApplicationMethodTypeEnum!\ntarget_type: ApplicationMethodTargetTypeEnum!\nallocation: ApplicationMethodAllocationEnum\npromotion_id: String!\npromotion: Promotion!\ntarget_rules: [PromotionRule]!\nbuy_rules: [PromotionRule]!\nraw_value: JSON\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      extend type CampaignBudget {\n  campaign: Campaign!\n}\n      type Campaign {\n        id: ID!\nname: String!\ndescription: String\ncampaign_identifier: String!\nstarts_at: DateTime\nends_at: DateTime\nbudget: CampaignBudget\npromotions: [Promotion]!\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      enum CampaignBudgetTypeEnum {\n  SPEND @enumValue(value: \"spend\")\n  USAGE @enumValue(value: \"usage\")\n  USE_BY_ATTRIBUTE @enumValue(value: \"use_by_attribute\")\n  SPEND_BY_ATTRIBUTE @enumValue(value: \"spend_by_attribute\")\n}\n      type CampaignBudget {\n        id: ID!\ntype: CampaignBudgetTypeEnum!\ncurrency_code: String\nlimit: Float\nused: Float!\ncampaign_id: String!\ncampaign: Campaign!\nattribute: String\nusages: [CampaignBudgetUsage]!\nraw_limit: JSON\nraw_used: JSON!\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      \n      type CampaignBudgetUsage {\n        id: ID!\nattribute_value: String!\nused: Float!\nbudget_id: String!\nbudget: CampaignBudget!\nraw_used: JSON!\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      enum PromotionRuleOperatorEnum {\n  GTE @enumValue(value: \"gte\")\n  LTE @enumValue(value: \"lte\")\n  GT @enumValue(value: \"gt\")\n  LT @enumValue(value: \"lt\")\n  EQ @enumValue(value: \"eq\")\n  NE @enumValue(value: \"ne\")\n  IN @enumValue(value: \"in\")\n}\n      type PromotionRule {\n        id: ID!\ndescription: String\nattribute: String!\noperator: PromotionRuleOperatorEnum!\nvalues: [PromotionRuleValue]!\npromotions: [Promotion]!\nmethod_target_rules: [ApplicationMethod]!\nmethod_buy_rules: [ApplicationMethod]!\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      \n      type PromotionRuleValue {\n        id: ID!\nvalue: String!\npromotion_rule_id: String!\npromotion_rule: PromotionRule!\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    ",
+      "schema": "\n    scalar DateTime\n    scalar JSON\n    directive @enumValue(value: String) on ENUM_VALUE\n  \n      enum PromotionTypeEnum {\n  STANDARD @enumValue(value: \"standard\")\n  BUYGET @enumValue(value: \"buyget\")\n}\nenum PromotionStatusEnum {\n  DRAFT @enumValue(value: \"draft\")\n  ACTIVE @enumValue(value: \"active\")\n  INACTIVE @enumValue(value: \"inactive\")\n}\nextend type ApplicationMethod {\n  promotion: Promotion!\n}\n      type Promotion {\n        id: ID!\ncode: String!\nis_automatic: Boolean!\nis_tax_inclusive: Boolean!\nlimit: Int\nused: Int!\ntype: PromotionTypeEnum!\nstatus: PromotionStatusEnum!\ncampaign_id: String\ncampaign: Campaign\napplication_method: ApplicationMethod\nrules: [PromotionRule]!\nmetadata: JSON\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      enum ApplicationMethodTypeEnum {\n  FIXED @enumValue(value: \"fixed\")\n  PERCENTAGE @enumValue(value: \"percentage\")\n}\nenum ApplicationMethodTargetTypeEnum {\n  ORDER @enumValue(value: \"order\")\n  SHIPPING_METHODS @enumValue(value: \"shipping_methods\")\n  ITEMS @enumValue(value: \"items\")\n}\nenum ApplicationMethodAllocationEnum {\n  EACH @enumValue(value: \"each\")\n  ACROSS @enumValue(value: \"across\")\n  ONCE @enumValue(value: \"once\")\n}\nenum ApplicationMethodTargetSelectionStrategyEnum {\n  MOST_EXPENSIVE_FIRST @enumValue(value: \"most_expensive_first\")\n  CHEAPEST_FIRST @enumValue(value: \"cheapest_first\")\n}\n      type ApplicationMethod {\n        id: ID!\nvalue: Float\ncurrency_code: String\nmax_quantity: Int\napply_to_quantity: Int\nbuy_rules_min_quantity: Int\ntype: ApplicationMethodTypeEnum!\ntarget_type: ApplicationMethodTargetTypeEnum!\nallocation: ApplicationMethodAllocationEnum\ntarget_selection_strategy: ApplicationMethodTargetSelectionStrategyEnum!\npromotion_id: String!\npromotion: Promotion!\ntarget_rules: [PromotionRule]!\nbuy_rules: [PromotionRule]!\nraw_value: JSON\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      extend type CampaignBudget {\n  campaign: Campaign!\n}\n      type Campaign {\n        id: ID!\nname: String!\ndescription: String\ncampaign_identifier: String!\nstarts_at: DateTime\nends_at: DateTime\nbudget: CampaignBudget\npromotions: [Promotion]!\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      enum CampaignBudgetTypeEnum {\n  SPEND @enumValue(value: \"spend\")\n  USAGE @enumValue(value: \"usage\")\n  USE_BY_ATTRIBUTE @enumValue(value: \"use_by_attribute\")\n  SPEND_BY_ATTRIBUTE @enumValue(value: \"spend_by_attribute\")\n}\n      type CampaignBudget {\n        id: ID!\ntype: CampaignBudgetTypeEnum!\ncurrency_code: String\nlimit: Float\nused: Float!\ncampaign_id: String!\ncampaign: Campaign!\nattribute: String\nusages: [CampaignBudgetUsage]!\nraw_limit: JSON\nraw_used: JSON!\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      \n      type CampaignBudgetUsage {\n        id: ID!\nattribute_value: String!\nused: Float!\nbudget_id: String!\nbudget: CampaignBudget!\nraw_used: JSON!\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      enum PromotionRuleOperatorEnum {\n  GTE @enumValue(value: \"gte\")\n  LTE @enumValue(value: \"lte\")\n  GT @enumValue(value: \"gt\")\n  LT @enumValue(value: \"lt\")\n  EQ @enumValue(value: \"eq\")\n  NE @enumValue(value: \"ne\")\n  IN @enumValue(value: \"in\")\n}\n      type PromotionRule {\n        id: ID!\ndescription: String\nattribute: String!\noperator: PromotionRuleOperatorEnum!\nvalues: [PromotionRuleValue]!\npromotions: [Promotion]!\nmethod_target_rules: [ApplicationMethod]!\nmethod_buy_rules: [ApplicationMethod]!\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      \n      type PromotionRuleValue {\n        id: ID!\nvalue: String!\npromotion_rule_id: String!\npromotion_rule: PromotionRule!\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    ",
       "idPrefixToEntityName": {
         "promo": "Promotion",
         "proappmet": "ApplicationMethod",
@@ -1657,6 +1497,7 @@
               "type",
               "target_type",
               "allocation",
+              "target_selection_strategy",
               "promotion_id",
               "raw_value",
               "created_at",
@@ -1988,6 +1829,204 @@
           },
           "args": {
             "methodSuffix": "Customers"
+          }
+        }
+      ]
+    },
+    {
+      "serviceName": "pricing",
+      "primaryKeys": [
+        "id"
+      ],
+      "schema": "\n    scalar DateTime\n    scalar JSON\n    directive @enumValue(value: String) on ENUM_VALUE\n  \n      \n      type PriceSet {\n        id: ID!\nprices: [Price]!\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      enum PriceListStatusEnum {\n  ACTIVE @enumValue(value: \"active\")\n  DRAFT @enumValue(value: \"draft\")\n}\nenum PriceListTypeEnum {\n  SALE @enumValue(value: \"sale\")\n  OVERRIDE @enumValue(value: \"override\")\n}\n      type PriceList {\n        id: ID!\ntitle: String!\ndescription: String!\nstatus: PriceListStatusEnum!\ntype: PriceListTypeEnum!\nstarts_at: DateTime\nends_at: DateTime\nrules_count: Int\nprices: [Price]!\nprice_list_rules: [PriceListRule]!\nmetadata: JSON\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      \n      type Price {\n        id: ID!\ntitle: String\ncurrency_code: String!\namount: Float!\nmin_quantity: Float\nmax_quantity: Float\nrules_count: Int\nprice_set_id: String!\nprice_set: PriceSet!\nprice_rules: [PriceRule]!\nprice_list_id: String\nprice_list: PriceList\nraw_amount: JSON!\nraw_min_quantity: JSON\nraw_max_quantity: JSON\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      \n      type PricePreference {\n        id: ID!\nattribute: String!\nvalue: String\nis_tax_inclusive: Boolean!\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    ",
+      "idPrefixToEntityName": {
+        "pset": "PriceSet",
+        "plist": "PriceList",
+        "prule": "PriceRule",
+        "price": "Price",
+        "prpref": "PricePreference"
+      },
+      "linkableKeys": {
+        "price_set_id": "PriceSet",
+        "price_list_id": "PriceList",
+        "price_id": "Price",
+        "price_preference_id": "PricePreference"
+      },
+      "alias": [
+        {
+          "name": [
+            "price_set",
+            "price_sets"
+          ],
+          "entity": "PriceSet",
+          "__internal": {
+            "crossjoinable": [
+              "id",
+              "created_at",
+              "updated_at",
+              "deleted_at"
+            ],
+            "tableName": "price_set",
+            "relations": {
+              "prices": {
+                "entity": "Price",
+                "foreignKey": "price_set_id",
+                "foreignKeyOwner": "target",
+                "isList": true
+              }
+            }
+          },
+          "args": {
+            "methodSuffix": "PriceSets"
+          }
+        },
+        {
+          "name": [
+            "price_list",
+            "price_lists"
+          ],
+          "entity": "PriceList",
+          "__internal": {
+            "crossjoinable": [
+              "id",
+              "title",
+              "description",
+              "status",
+              "type",
+              "starts_at",
+              "ends_at",
+              "rules_count",
+              "metadata",
+              "created_at",
+              "updated_at",
+              "deleted_at"
+            ],
+            "tableName": "price_list",
+            "relations": {
+              "prices": {
+                "entity": "Price",
+                "foreignKey": "price_list_id",
+                "foreignKeyOwner": "target",
+                "isList": true
+              },
+              "price_list_rules": {
+                "entity": "PriceListRule",
+                "foreignKey": "price_list_id",
+                "foreignKeyOwner": "target",
+                "isList": true
+              }
+            }
+          },
+          "args": {
+            "methodSuffix": "PriceLists"
+          }
+        },
+        {
+          "name": [
+            "price",
+            "prices"
+          ],
+          "entity": "Price",
+          "__internal": {
+            "crossjoinable": [
+              "id",
+              "title",
+              "currency_code",
+              "amount",
+              "min_quantity",
+              "max_quantity",
+              "rules_count",
+              "price_set_id",
+              "price_list_id",
+              "raw_amount",
+              "raw_min_quantity",
+              "raw_max_quantity",
+              "created_at",
+              "updated_at",
+              "deleted_at"
+            ],
+            "tableName": "price",
+            "relations": {
+              "price_set": {
+                "entity": "PriceSet",
+                "foreignKey": "price_set_id",
+                "foreignKeyOwner": "self"
+              },
+              "price_rules": {
+                "entity": "PriceRule",
+                "foreignKey": "price_id",
+                "foreignKeyOwner": "target",
+                "isList": true
+              },
+              "price_list": {
+                "entity": "PriceList",
+                "foreignKey": "price_list_id",
+                "foreignKeyOwner": "self"
+              }
+            }
+          },
+          "args": {
+            "methodSuffix": "Prices"
+          }
+        },
+        {
+          "name": [
+            "price_preference",
+            "price_preferences"
+          ],
+          "entity": "PricePreference",
+          "__internal": {
+            "crossjoinable": [
+              "id",
+              "attribute",
+              "value",
+              "is_tax_inclusive",
+              "created_at",
+              "updated_at",
+              "deleted_at"
+            ],
+            "tableName": "price_preference"
+          },
+          "args": {
+            "methodSuffix": "PricePreferences"
+          }
+        }
+      ]
+    },
+    {
+      "serviceName": "sales_channel",
+      "primaryKeys": [
+        "id"
+      ],
+      "schema": "\ntype SalesChannel {\n  id: ID!\n  name: String!\n  description: String\n  is_disabled: Boolean!\n  created_at: DateTime!\n  metadata: JSON\n  updated_at: DateTime!\n  deleted_at: DateTime\n}\n",
+      "idPrefixToEntityName": {
+        "sc": "SalesChannel"
+      },
+      "linkableKeys": {
+        "sales_channel_id": "SalesChannel"
+      },
+      "alias": [
+        {
+          "name": [
+            "sales_channel",
+            "sales_channels"
+          ],
+          "entity": "SalesChannel",
+          "__internal": {
+            "crossjoinable": [
+              "id",
+              "name",
+              "description",
+              "is_disabled",
+              "metadata",
+              "created_at",
+              "updated_at",
+              "deleted_at"
+            ],
+            "tableName": "sales_channel"
+          },
+          "args": {
+            "methodSuffix": "SalesChannels"
           }
         }
       ]
@@ -2379,44 +2418,6 @@
           },
           "args": {
             "methodSuffix": "ShippingMethodTaxLines"
-          }
-        }
-      ]
-    },
-    {
-      "serviceName": "sales_channel",
-      "primaryKeys": [
-        "id"
-      ],
-      "schema": "\ntype SalesChannel {\n  id: ID!\n  name: String!\n  description: String\n  is_disabled: Boolean!\n  created_at: DateTime!\n  metadata: JSON\n  updated_at: DateTime!\n  deleted_at: DateTime\n}\n",
-      "idPrefixToEntityName": {
-        "sc": "SalesChannel"
-      },
-      "linkableKeys": {
-        "sales_channel_id": "SalesChannel"
-      },
-      "alias": [
-        {
-          "name": [
-            "sales_channel",
-            "sales_channels"
-          ],
-          "entity": "SalesChannel",
-          "__internal": {
-            "crossjoinable": [
-              "id",
-              "name",
-              "description",
-              "is_disabled",
-              "metadata",
-              "created_at",
-              "updated_at",
-              "deleted_at"
-            ],
-            "tableName": "sales_channel"
-          },
-          "args": {
-            "methodSuffix": "SalesChannels"
           }
         }
       ]
@@ -3535,6 +3536,86 @@
       ]
     },
     {
+      "serviceName": "region",
+      "primaryKeys": [
+        "id",
+        "iso_2"
+      ],
+      "schema": "\n    scalar DateTime\n    scalar JSON\n    directive @enumValue(value: String) on ENUM_VALUE\n  \n      \n      type Region {\n        id: ID!\nname: String!\ncurrency_code: String!\nautomatic_taxes: Boolean!\ncountries: [Country]!\nmetadata: JSON\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      \n      type Country {\n        iso_2: ID!\niso_3: String!\nnum_code: String!\nname: String!\ndisplay_name: String!\nregion_id: String\nregion: Region\nmetadata: JSON\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    ",
+      "idPrefixToEntityName": {
+        "reg": "Region"
+      },
+      "linkableKeys": {
+        "region_id": "Region",
+        "country_iso_2": "Country"
+      },
+      "alias": [
+        {
+          "name": [
+            "region",
+            "regions"
+          ],
+          "entity": "Region",
+          "__internal": {
+            "crossjoinable": [
+              "id",
+              "name",
+              "currency_code",
+              "automatic_taxes",
+              "metadata",
+              "created_at",
+              "updated_at",
+              "deleted_at"
+            ],
+            "tableName": "region",
+            "relations": {
+              "countries": {
+                "entity": "Country",
+                "foreignKey": "region_id",
+                "foreignKeyOwner": "target",
+                "isList": true
+              }
+            }
+          },
+          "args": {
+            "methodSuffix": "Regions"
+          }
+        },
+        {
+          "name": [
+            "country",
+            "countries"
+          ],
+          "entity": "Country",
+          "__internal": {
+            "crossjoinable": [
+              "iso_2",
+              "iso_3",
+              "num_code",
+              "name",
+              "display_name",
+              "region_id",
+              "metadata",
+              "created_at",
+              "updated_at",
+              "deleted_at"
+            ],
+            "tableName": "region_country",
+            "relations": {
+              "region": {
+                "entity": "Region",
+                "foreignKey": "region_id",
+                "foreignKeyOwner": "self"
+              }
+            }
+          },
+          "args": {
+            "methodSuffix": "Countries"
+          }
+        }
+      ]
+    },
+    {
       "serviceName": "tax",
       "primaryKeys": [
         "id"
@@ -3737,142 +3818,6 @@
           },
           "args": {
             "methodSuffix": "Currencies"
-          }
-        }
-      ]
-    },
-    {
-      "serviceName": "region",
-      "primaryKeys": [
-        "id",
-        "iso_2"
-      ],
-      "schema": "\n    scalar DateTime\n    scalar JSON\n    directive @enumValue(value: String) on ENUM_VALUE\n  \n      \n      type Region {\n        id: ID!\nname: String!\ncurrency_code: String!\nautomatic_taxes: Boolean!\ncountries: [Country]!\nmetadata: JSON\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      \n      type Country {\n        iso_2: ID!\niso_3: String!\nnum_code: String!\nname: String!\ndisplay_name: String!\nregion_id: String\nregion: Region\nmetadata: JSON\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    ",
-      "idPrefixToEntityName": {
-        "reg": "Region"
-      },
-      "linkableKeys": {
-        "region_id": "Region",
-        "country_iso_2": "Country"
-      },
-      "alias": [
-        {
-          "name": [
-            "region",
-            "regions"
-          ],
-          "entity": "Region",
-          "__internal": {
-            "crossjoinable": [
-              "id",
-              "name",
-              "currency_code",
-              "automatic_taxes",
-              "metadata",
-              "created_at",
-              "updated_at",
-              "deleted_at"
-            ],
-            "tableName": "region",
-            "relations": {
-              "countries": {
-                "entity": "Country",
-                "foreignKey": "region_id",
-                "foreignKeyOwner": "target",
-                "isList": true
-              }
-            }
-          },
-          "args": {
-            "methodSuffix": "Regions"
-          }
-        },
-        {
-          "name": [
-            "country",
-            "countries"
-          ],
-          "entity": "Country",
-          "__internal": {
-            "crossjoinable": [
-              "iso_2",
-              "iso_3",
-              "num_code",
-              "name",
-              "display_name",
-              "region_id",
-              "metadata",
-              "created_at",
-              "updated_at",
-              "deleted_at"
-            ],
-            "tableName": "region_country",
-            "relations": {
-              "region": {
-                "entity": "Region",
-                "foreignKey": "region_id",
-                "foreignKeyOwner": "self"
-              }
-            }
-          },
-          "args": {
-            "methodSuffix": "Countries"
-          }
-        }
-      ]
-    },
-    {
-      "serviceName": "notification",
-      "primaryKeys": [
-        "id"
-      ],
-      "schema": "\n    scalar DateTime\n    scalar JSON\n    directive @enumValue(value: String) on ENUM_VALUE\n  \n      enum NotificationStatusEnum {\n  PENDING @enumValue(value: \"pending\")\n  SUCCESS @enumValue(value: \"success\")\n  FAILURE @enumValue(value: \"failure\")\n}\n      type Notification {\n        id: ID!\nto: String!\nfrom: String\nchannel: String!\ntemplate: String\ndata: JSON\nprovider_data: JSON\ntrigger_type: String\nresource_id: String\nresource_type: String\nreceiver_id: String\noriginal_notification_id: String\nidempotency_key: String\nexternal_id: String\nstatus: NotificationStatusEnum!\nprovider_id: String\nprovider: NotificationProvider\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    ",
-      "idPrefixToEntityName": {
-        "noti": "Notification"
-      },
-      "linkableKeys": {
-        "notification_id": "Notification"
-      },
-      "alias": [
-        {
-          "name": [
-            "notification",
-            "notifications"
-          ],
-          "entity": "Notification",
-          "__internal": {
-            "crossjoinable": [
-              "id",
-              "to",
-              "from",
-              "channel",
-              "template",
-              "data",
-              "provider_data",
-              "trigger_type",
-              "resource_id",
-              "resource_type",
-              "receiver_id",
-              "original_notification_id",
-              "idempotency_key",
-              "external_id",
-              "status",
-              "provider_id",
-              "created_at",
-              "updated_at",
-              "deleted_at"
-            ],
-            "tableName": "notification",
-            "relations": {
-              "provider": {
-                "entity": "NotificationProvider",
-                "foreignKey": "provider_id",
-                "foreignKeyOwner": "self"
-              }
-            }
-          },
-          "args": {
-            "methodSuffix": "Notifications"
           }
         }
       ]
@@ -4191,6 +4136,92 @@
           },
           "args": {
             "methodSuffix": "Refunds"
+          }
+        }
+      ]
+    },
+    {
+      "serviceName": "translation",
+      "primaryKeys": [
+        "id"
+      ],
+      "schema": "\n    scalar DateTime\n    scalar JSON\n    directive @enumValue(value: String) on ENUM_VALUE\n  \n      \n      type Locale {\n        id: ID!\ncode: String!\nname: String!\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      \n      type Translation {\n        id: ID!\nreference_id: String!\nreference: String!\nlocale_code: String!\ntranslations: JSON!\ntranslated_field_count: Int!\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    \n\n      \n      type TranslationSettings {\n        id: ID!\nentity_type: String!\nfields: JSON!\nis_active: Boolean!\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    ",
+      "idPrefixToEntityName": {
+        "loc": "Locale",
+        "trans": "Translation",
+        "trset": "TranslationSettings"
+      },
+      "linkableKeys": {
+        "locale_id": "Locale",
+        "translation_id": "Translation",
+        "translation_settings_id": "TranslationSettings"
+      },
+      "alias": [
+        {
+          "name": [
+            "locale",
+            "locales"
+          ],
+          "entity": "Locale",
+          "__internal": {
+            "crossjoinable": [
+              "id",
+              "code",
+              "name",
+              "created_at",
+              "updated_at",
+              "deleted_at"
+            ],
+            "tableName": "locale"
+          },
+          "args": {
+            "methodSuffix": "Locales"
+          }
+        },
+        {
+          "name": [
+            "translation",
+            "translations"
+          ],
+          "entity": "Translation",
+          "__internal": {
+            "crossjoinable": [
+              "id",
+              "reference_id",
+              "reference",
+              "locale_code",
+              "translations",
+              "translated_field_count",
+              "created_at",
+              "updated_at",
+              "deleted_at"
+            ],
+            "tableName": "translation"
+          },
+          "args": {
+            "methodSuffix": "Translations"
+          }
+        },
+        {
+          "name": [
+            "translation_settings",
+            "translation_settings"
+          ],
+          "entity": "TranslationSettings",
+          "__internal": {
+            "crossjoinable": [
+              "id",
+              "entity_type",
+              "fields",
+              "is_active",
+              "created_at",
+              "updated_at",
+              "deleted_at"
+            ],
+            "tableName": "translation_settings"
+          },
+          "args": {
+            "methodSuffix": "TranslationSettings"
           }
         }
       ]
@@ -4647,6 +4678,62 @@
       ]
     },
     {
+      "serviceName": "notification",
+      "primaryKeys": [
+        "id"
+      ],
+      "schema": "\n    scalar DateTime\n    scalar JSON\n    directive @enumValue(value: String) on ENUM_VALUE\n  \n      enum NotificationStatusEnum {\n  PENDING @enumValue(value: \"pending\")\n  SUCCESS @enumValue(value: \"success\")\n  FAILURE @enumValue(value: \"failure\")\n}\n      type Notification {\n        id: ID!\nto: String!\nfrom: String\nchannel: String!\ntemplate: String\ndata: JSON\nprovider_data: JSON\ntrigger_type: String\nresource_id: String\nresource_type: String\nreceiver_id: String\noriginal_notification_id: String\nidempotency_key: String\nexternal_id: String\nstatus: NotificationStatusEnum!\nprovider_id: String\nprovider: NotificationProvider\ncreated_at: DateTime!\nupdated_at: DateTime!\ndeleted_at: DateTime\n      }\n    ",
+      "idPrefixToEntityName": {
+        "noti": "Notification"
+      },
+      "linkableKeys": {
+        "notification_id": "Notification"
+      },
+      "alias": [
+        {
+          "name": [
+            "notification",
+            "notifications"
+          ],
+          "entity": "Notification",
+          "__internal": {
+            "crossjoinable": [
+              "id",
+              "to",
+              "from",
+              "channel",
+              "template",
+              "data",
+              "provider_data",
+              "trigger_type",
+              "resource_id",
+              "resource_type",
+              "receiver_id",
+              "original_notification_id",
+              "idempotency_key",
+              "external_id",
+              "status",
+              "provider_id",
+              "created_at",
+              "updated_at",
+              "deleted_at"
+            ],
+            "tableName": "notification",
+            "relations": {
+              "provider": {
+                "entity": "NotificationProvider",
+                "foreignKey": "provider_id",
+                "foreignKeyOwner": "self"
+              }
+            }
+          },
+          "args": {
+            "methodSuffix": "Notifications"
+          }
+        }
+      ]
+    },
+    {
       "isLink": true,
       "isReadOnlyLink": true,
       "extends": [
@@ -5061,6 +5148,148 @@
       "isReadOnlyLink": true,
       "extends": [
         {
+          "serviceName": "product",
+          "entity": "Product",
+          "relationship": {
+            "serviceName": "translation",
+            "entity": "Translation",
+            "primaryKey": "reference_id",
+            "foreignKey": "id",
+            "alias": "translations",
+            "isList": true,
+            "args": {
+              "methodSuffix": "Translations"
+            }
+          }
+        },
+        {
+          "serviceName": "product",
+          "entity": "ProductVariant",
+          "relationship": {
+            "serviceName": "translation",
+            "entity": "Translation",
+            "primaryKey": "reference_id",
+            "foreignKey": "id",
+            "alias": "translations",
+            "isList": true,
+            "args": {
+              "methodSuffix": "Translations"
+            }
+          }
+        },
+        {
+          "serviceName": "product",
+          "entity": "ProductCategory",
+          "relationship": {
+            "serviceName": "translation",
+            "entity": "Translation",
+            "primaryKey": "reference_id",
+            "foreignKey": "id",
+            "alias": "translations",
+            "isList": true,
+            "args": {
+              "methodSuffix": "Translations"
+            }
+          }
+        },
+        {
+          "serviceName": "product",
+          "entity": "ProductCollection",
+          "relationship": {
+            "serviceName": "translation",
+            "entity": "Translation",
+            "primaryKey": "reference_id",
+            "foreignKey": "id",
+            "alias": "translations",
+            "isList": true,
+            "args": {
+              "methodSuffix": "Translations"
+            }
+          }
+        },
+        {
+          "serviceName": "product",
+          "entity": "ProductTag",
+          "relationship": {
+            "serviceName": "translation",
+            "entity": "Translation",
+            "primaryKey": "reference_id",
+            "foreignKey": "id",
+            "alias": "translations",
+            "isList": true,
+            "args": {
+              "methodSuffix": "Translations"
+            }
+          }
+        },
+        {
+          "serviceName": "product",
+          "entity": "ProductType",
+          "relationship": {
+            "serviceName": "translation",
+            "entity": "Translation",
+            "primaryKey": "reference_id",
+            "foreignKey": "id",
+            "alias": "translations",
+            "isList": true,
+            "args": {
+              "methodSuffix": "Translations"
+            }
+          }
+        },
+        {
+          "serviceName": "product",
+          "entity": "ProductOption",
+          "relationship": {
+            "serviceName": "translation",
+            "entity": "Translation",
+            "primaryKey": "reference_id",
+            "foreignKey": "id",
+            "alias": "translations",
+            "isList": true,
+            "args": {
+              "methodSuffix": "Translations"
+            }
+          }
+        },
+        {
+          "serviceName": "product",
+          "entity": "ProductOptionValue",
+          "relationship": {
+            "serviceName": "translation",
+            "entity": "Translation",
+            "primaryKey": "reference_id",
+            "foreignKey": "id",
+            "alias": "translations",
+            "isList": true,
+            "args": {
+              "methodSuffix": "Translations"
+            }
+          }
+        },
+        {
+          "serviceName": "translation",
+          "entity": "Translation",
+          "relationship": {
+            "serviceName": "product",
+            "entity": "Product",
+            "primaryKey": "id",
+            "foreignKey": "reference_id",
+            "alias": "product",
+            "args": {
+              "methodSuffix": "Products"
+            }
+          }
+        }
+      ],
+      "schema": "    \n      extend type Product {\n        translations: [Translation]\n        \n        \n      }\n        \n      extend type ProductVariant {\n        translations: [Translation]\n        \n        \n      }\n        \n      extend type ProductCategory {\n        translations: [Translation]\n        \n        \n      }\n        \n      extend type ProductCollection {\n        translations: [Translation]\n        \n        \n      }\n        \n      extend type ProductTag {\n        translations: [Translation]\n        \n        \n      }\n        \n      extend type ProductType {\n        translations: [Translation]\n        \n        \n      }\n        \n      extend type ProductOption {\n        translations: [Translation]\n        \n        \n      }\n        \n      extend type ProductOptionValue {\n        translations: [Translation]\n        \n        \n      }\n        \n      extend type Translation {\n        product: Product\n        \n        \n      }\n    ",
+      "alias": []
+    },
+    {
+      "isLink": true,
+      "isReadOnlyLink": true,
+      "extends": [
+        {
           "serviceName": "store",
           "entity": "StoreCurrency",
           "relationship": {
@@ -5076,6 +5305,28 @@
         }
       ],
       "schema": "    \n      extend type StoreCurrency {\n        currency: Currency\n        \n        \n      }\n    ",
+      "alias": []
+    },
+    {
+      "isLink": true,
+      "isReadOnlyLink": true,
+      "extends": [
+        {
+          "serviceName": "store",
+          "entity": "StoreLocale",
+          "relationship": {
+            "serviceName": "translation",
+            "entity": "Locale",
+            "primaryKey": "code",
+            "foreignKey": "locale_code",
+            "alias": "locale",
+            "args": {
+              "methodSuffix": "Locales"
+            }
+          }
+        }
+      ],
+      "schema": "    \n      extend type StoreLocale {\n        locale: Locale\n        \n        \n      }\n    ",
       "alias": []
     },
     {
@@ -6782,6 +7033,7 @@
       "variants": "ProductVariant",
       "options": "ProductOption",
       "images": "ProductImage",
+      "translations": "Translation",
       "sales_channels_link": "LinkProductSalesChannel",
       "sales_channels": "SalesChannel",
       "shipping_profiles_link": "LinkProductShippingProfile",
@@ -6794,6 +7046,7 @@
       "images": "ProductImage",
       "product": "Product",
       "order_items": "OrderLineItem",
+      "translations": "Translation",
       "inventory_items": "LinkProductVariantInventoryItem",
       "inventory": "InventoryItem",
       "price_set_link": "LinkProductVariantPriceSet",
@@ -6802,20 +7055,25 @@
     "ProductCategory": {
       "parent_category": "ProductCategory",
       "category_children": "ProductCategory",
-      "products": "Product"
+      "products": "Product",
+      "translations": "Translation"
     },
     "ProductTag": {
-      "products": "Product"
+      "products": "Product",
+      "translations": "Translation"
     },
     "ProductCollection": {
-      "products": "Product"
+      "products": "Product",
+      "translations": "Translation"
     },
     "ProductType": {
-      "products": "Product"
+      "products": "Product",
+      "translations": "Translation"
     },
     "ProductOption": {
       "products": "Product",
-      "values": "ProductOptionValue"
+      "values": "ProductOptionValue",
+      "translations": "Translation"
     },
     "ProductImage": {
       "product": "Product",
@@ -6823,27 +7081,13 @@
     },
     "ProductOptionValue": {
       "option": "ProductOption",
-      "variants": "ProductVariant"
+      "variants": "ProductVariant",
+      "translations": "Translation"
     },
     "ProductVariantProductImage": {
       "variant": "ProductVariant",
       "image": "ProductImage"
     },
-    "PriceSet": {
-      "prices": "Price",
-      "variant_link": "LinkProductVariantPriceSet",
-      "variant": "ProductVariant",
-      "shipping_option_link": "LinkShippingOptionPriceSet",
-      "shipping_option": "ShippingOption"
-    },
-    "PriceList": {
-      "prices": "Price"
-    },
-    "Price": {
-      "price_set": "PriceSet",
-      "price_list": "PriceList"
-    },
-    "PricePreference": {},
     "ApplicationMethod": {
       "promotion": "Promotion",
       "target_rules": "PromotionRule",
@@ -6893,6 +7137,32 @@
       "account_holder_link": "LinkCustomerAccountHolder",
       "account_holders": "AccountHolder"
     },
+    "PriceSet": {
+      "prices": "Price",
+      "variant_link": "LinkProductVariantPriceSet",
+      "variant": "ProductVariant",
+      "shipping_option_link": "LinkShippingOptionPriceSet",
+      "shipping_option": "ShippingOption"
+    },
+    "PriceList": {
+      "prices": "Price"
+    },
+    "Price": {
+      "price_set": "PriceSet",
+      "price_list": "PriceList"
+    },
+    "PricePreference": {},
+    "SalesChannel": {
+      "carts": "Cart",
+      "orders": "Order",
+      "products_link": "LinkProductSalesChannel",
+      "api_keys_link": "LinkPublishableApiKeySalesChannel",
+      "publishable_api_keys": "ApiKey",
+      "locations_link": "LinkSalesChannelStockLocation",
+      "stock_locations": "StockLocation",
+      "brand_link": "LinkBrandSalesChannel",
+      "brand": "Brand"
+    },
     "Cart": {
       "shipping_address": "Address",
       "billing_address": "Address",
@@ -6938,17 +7208,6 @@
     "ShippingMethodTaxLine": {
       "shipping_method": "ShippingMethod"
     },
-    "SalesChannel": {
-      "carts": "Cart",
-      "orders": "Order",
-      "products_link": "LinkProductSalesChannel",
-      "api_keys_link": "LinkPublishableApiKeySalesChannel",
-      "publishable_api_keys": "ApiKey",
-      "locations_link": "LinkSalesChannelStockLocation",
-      "stock_locations": "StockLocation",
-      "brand_link": "LinkBrandSalesChannel",
-      "brand": "Brand"
-    },
     "ApiKey": {
       "sales_channels_link": "LinkPublishableApiKeySalesChannel",
       "sales_channels": "SalesChannel"
@@ -6962,7 +7221,8 @@
       "currency": "Currency"
     },
     "StoreLocale": {
-      "store": "Store"
+      "store": "Store",
+      "locale": "Locale"
     },
     "ViewConfiguration": {},
     "UserPreference": {},
@@ -7116,6 +7376,16 @@
     "ProviderIdentity": {
       "auth_identity": "AuthIdentity"
     },
+    "Region": {
+      "countries": "Country",
+      "carts": "Cart",
+      "orders": "Order",
+      "payment_provider_link": "LinkRegionPaymentProvider",
+      "payment_providers": "PaymentProvider"
+    },
+    "Country": {
+      "region": "Region"
+    },
     "TaxRate": {
       "tax_region": "TaxRegion",
       "rules": "TaxRateRule"
@@ -7133,17 +7403,6 @@
       "regions": "TaxRegion"
     },
     "Currency": {},
-    "Region": {
-      "countries": "Country",
-      "carts": "Cart",
-      "orders": "Order",
-      "payment_provider_link": "LinkRegionPaymentProvider",
-      "payment_providers": "PaymentProvider"
-    },
-    "Country": {
-      "region": "Region"
-    },
-    "Notification": {},
     "AccountHolder": {
       "customer_link": "LinkCustomerAccountHolder",
       "customer": "Customer"
@@ -7182,6 +7441,11 @@
       "payment": "Payment",
       "refund_reason": "RefundReason"
     },
+    "Locale": {},
+    "Translation": {
+      "product": "Product"
+    },
+    "TranslationSettings": {},
     "FulfillmentAddress": {},
     "FulfillmentItem": {
       "fulfillment": "Fulfillment"
@@ -7235,6 +7499,7 @@
       "shipping_options": "ShippingOption",
       "products_link": "LinkProductShippingProfile"
     },
+    "Notification": {},
     "LinkCartPaymentCollection": {
       "cart": "Cart",
       "payment_collection": "PaymentCollection"
