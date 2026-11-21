@@ -89,13 +89,12 @@ var prepareLineItemUpdateStep = composer.CreateStep("prepare-line-item-update",
 			data.Set("unit_price", Get(in.item, "unit_price"))
 			data.Set("is_custom_price", Get(in.item, "is_custom_price"))
 		}
-		if Truthy(Get(in.item, "is_tax_inclusive")) {
-			data.Set("is_tax_inclusive", Get(in.item, "is_tax_inclusive"))
-		} else {
-			data.Set("is_tax_inclusive", Get(cp, "is_calculated_price_tax_inclusive"))
+		if v, ok := in.item.Get("is_tax_inclusive"); ok {
+			data.Set("is_tax_inclusive", v)
 		}
 		if variant != nil && !Truthy(Get(data, "is_custom_price")) {
 			data.Set("unit_price", Get(cp, "calculated_amount"))
+			data.Set("is_tax_inclusive", Truthy(Get(cp, "is_calculated_price_tax_inclusive")))
 			if _, ok := in.input.Update.Get("compare_at_unit_price"); !ok {
 				isSale := Get(Rec(cp, "calculated_price"), "price_list_type") == "sale"
 				if isSale && !totals.Eq(Get(cp, "original_amount"), Get(cp, "calculated_amount")) {

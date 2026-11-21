@@ -5,7 +5,7 @@ import (
 )
 
 // LineItemFieldsForMerging mirrors lineItemFieldsForMerging.
-var LineItemFieldsForMerging = []string{"id", "metadata", "variant_id", "quantity", "unit_price", "compare_at_unit_price", "is_custom_price"}
+var LineItemFieldsForMerging = []string{"id", "metadata", "variant_id", "quantity", "unit_price", "compare_at_unit_price", "is_custom_price", "is_tax_inclusive"}
 
 // DeepEqual mirrors deepEqualObj for record values.
 func DeepEqual(a, b any) bool {
