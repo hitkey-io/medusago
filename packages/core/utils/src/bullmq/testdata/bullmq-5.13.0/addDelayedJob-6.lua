@@ -1,20 +1,24 @@
 --[[
-  Adds a parent job to the queue by doing the following:
+  Adds a delayed job to the queue by doing the following:
     - Increases the job counter if needed.
     - Creates a new job key with the job data.
-    - adds the job to the waiting-children zset
+    - computes timestamp.
+    - adds to delayed zset.
+    - Emits a global event 'delayed' if the job is delayed.
     Input:
-      KEYS[1] 'meta'
-      KEYS[2] 'id'
-      KEYS[3] 'completed'
-      KEYS[4] events stream key
+      KEYS[1] 'marker',
+      KEYS[2] 'meta'
+      KEYS[3] 'id'
+      KEYS[4] 'delayed'
+      KEYS[5] 'completed'
+      KEYS[6] events stream key
       ARGV[1] msgpacked arguments array
             [1]  key prefix,
-            [2]  custom id (will not generate one automatically)
+            [2]  custom id (use custom instead of one generated automatically)
             [3]  name
             [4]  timestamp
             [5]  parentKey?
-            [6]  waitChildrenKey key.
+          x [6]  waitChildrenKey key.
             [7]  parent dependencies key.
             [8]  parent? {id, queueKey}
             [9]  repeat job key
@@ -25,22 +29,46 @@
         jobId  - OK
         -5     - Missing parent key
 ]]
-local metaKey = KEYS[1]
-local idKey = KEYS[2]
-local completedKey = KEYS[3]
-local eventsKey = KEYS[4]
+local metaKey = KEYS[2]
+local idKey = KEYS[3]
+local delayedKey = KEYS[4]
+local completedKey = KEYS[5]
+local eventsKey = KEYS[6]
 local jobId
 local jobIdKey
 local rcall = redis.call
 local args = cmsgpack.unpack(ARGV[1])
 local data = ARGV[2]
-local opts = cmsgpack.unpack(ARGV[3])
 local parentKey = args[5]
 local parent = args[8]
 local repeatJobKey = args[9]
 local debounceKey = args[10]
 local parentData
 -- Includes
+--[[
+  Add delay marker if needed.
+]]
+-- Includes
+--[[
+  Function to return the next delayed job timestamp.
+]]
+local function getNextDelayedTimestamp(delayedKey)
+  local result = rcall("ZRANGE", delayedKey, 0, 0, "WITHSCORES")
+  if #result then
+    local nextTimestamp = tonumber(result[2])
+    if nextTimestamp ~= nil then 
+      return nextTimestamp / 0x1000
+    end
+  end
+end
+local function addDelayMarkerIfNeeded(markerKey, delayedKey)
+  local nextTimestamp = getNextDelayedTimestamp(delayedKey)
+  if nextTimestamp ~= nil then
+    -- Replace the score of the marker with the newest known
+    -- next timestamp.
+    rcall("ZADD", markerKey, nextTimestamp, "1")
+  end
+end
 --[[
   Function to debounce a job.
 ]]
@@ -61,6 +89,30 @@ local function debounceJob(prefixKey, debounceOpts, jobId, debounceKey, eventsKe
       return currentDebounceJobId
     end
   end
+end
+--[[
+  Bake in the job id first 12 bits into the timestamp
+  to guarantee correct execution order of delayed jobs
+  (up to 4096 jobs per given timestamp or 4096 jobs apart per timestamp)
+  WARNING: Jobs that are so far apart that they wrap around will cause FIFO to fail
+]]
+local function getDelayedScore(delayedKey, timestamp, delay)
+  local delayedTimestamp = (delay > 0 and (tonumber(timestamp) + delay)) or tonumber(timestamp)
+  local minScore = delayedTimestamp * 0x1000
+  local maxScore = (delayedTimestamp + 1 ) * 0x1000 - 1
+  local result = rcall("ZREVRANGEBYSCORE", delayedKey, maxScore,
+    minScore, "WITHSCORES","LIMIT", 0, 1)
+  if #result then
+    local currentMaxScore = tonumber(result[2])
+    if currentMaxScore ~= nil then
+      if currentMaxScore >= maxScore then
+        return maxScore, delayedTimestamp
+      else
+        return currentMaxScore + 1, delayedTimestamp
+      end
+    end
+  end
+  return minScore, delayedTimestamp
 end
 --[[
   Function to get max events value or set by default 10000.
@@ -92,30 +144,6 @@ end
   Validate and move parent to active if needed.
 ]]
 -- Includes
---[[
-  Add delay marker if needed.
-]]
--- Includes
---[[
-  Function to return the next delayed job timestamp.
-]]
-local function getNextDelayedTimestamp(delayedKey)
-  local result = rcall("ZRANGE", delayedKey, 0, 0, "WITHSCORES")
-  if #result then
-    local nextTimestamp = tonumber(result[2])
-    if nextTimestamp ~= nil then 
-      return nextTimestamp / 0x1000
-    end
-  end
-end
-local function addDelayMarkerIfNeeded(markerKey, delayedKey)
-  local nextTimestamp = getNextDelayedTimestamp(delayedKey)
-  if nextTimestamp ~= nil then
-    -- Replace the score of the marker with the newest known
-    -- next timestamp.
-    rcall("ZADD", markerKey, nextTimestamp, "1")
-  end
-end
 --[[
   Function to add job in target list and add marker if needed.
 ]]
@@ -295,6 +323,7 @@ if parentKey ~= nil then
 end
 local jobCounter = rcall("INCR", idKey)
 local maxEvents = getOrSetMaxEvents(metaKey)
+local opts = cmsgpack.unpack(ARGV[3])
 local parentDependenciesKey = args[7]
 local timestamp = args[4]
 if args[2] == "" then
@@ -315,12 +344,16 @@ if debouncedJobId then
   return debouncedJobId
 end
 -- Store the job.
-storeJob(eventsKey, jobIdKey, jobId, args[3], ARGV[2], opts, timestamp,
-         parentKey, parentData, repeatJobKey)
-local waitChildrenKey = args[6]
-rcall("ZADD", waitChildrenKey, timestamp, jobId)
-rcall("XADD", eventsKey, "MAXLEN", "~", maxEvents, "*", "event",
-      "waiting-children", "jobId", jobId)
+local delay, priority = storeJob(eventsKey, jobIdKey, jobId, args[3], ARGV[2],
+                                 opts, timestamp, parentKey, parentData,
+                                 repeatJobKey)
+local score, delayedTimestamp = getDelayedScore(delayedKey, timestamp, tonumber(delay))
+rcall("ZADD", delayedKey, score, jobId)
+rcall("XADD", eventsKey, "MAXLEN", "~", maxEvents, "*", "event", "delayed",
+      "jobId", jobId, "delay", delayedTimestamp)
+-- mark that a delayed job is available
+local markerKey = KEYS[1]
+addDelayMarkerIfNeeded(markerKey, delayedKey)
 -- Check if this job is a child of another job, if so add it to the parents dependencies
 if parentDependenciesKey ~= nil then
     rcall("SADD", parentDependenciesKey, jobIdKey)

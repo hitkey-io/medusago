@@ -19,6 +19,10 @@ const (
 	errParentJobNotExist         = -5
 	errJobLockMismatch           = -6
 	errParentJobCannotBeReplaced = -7
+	errJobBelongsToJobScheduler  = -8
+	errJobHasFailedChildren      = -9
+	errSchedulerJobIDCollision   = -10
+	errSchedulerJobSlotsBusy     = -11
 )
 
 // QueueOptions mirrors the QueueOptions used by the Medusa modules.
@@ -65,14 +69,15 @@ var keyTypes = []string{"", "active", "wait", "waiting-children", "paused", "id"
 	"completed", "failed", "stalled", "repeat", "limiter", "meta", "events", "pc", "marker", "de"}
 
 // NewQueue mirrors new Queue(name, opts): it writes the queue meta
-// (opts.maxLenEvents) like the constructor does.
+// (metaValues: opts.maxLenEvents and the library version) like the
+// constructor does.
 func NewQueue(ctx context.Context, name string, client redis.UniversalClient, opts QueueOptions) *Queue {
 	q := newQueueBase(name, client, opts)
 	maxLen := opts.MaxLenEvents
 	if maxLen == 0 {
 		maxLen = 10000
 	}
-	_ = client.HSet(ctx, q.keys["meta"], "opts.maxLenEvents", maxLen).Err()
+	_ = client.HSet(ctx, q.keys["meta"], "opts.maxLenEvents", maxLen, "version", "bullmq:"+Version).Err()
 	return q
 }
 
@@ -94,30 +99,24 @@ func (q *Queue) QualifiedName() string { return q.prefix + ":" + q.Name }
 // ToKey mirrors toKey(type).
 func (q *Queue) ToKey(t string) string { return q.QualifiedName() + ":" + t }
 
+// Key returns a queue key by type ("repeat", "delayed", ...): queue.keys.
+func (q *Queue) Key(t string) string { return q.keys[t] }
+
 // Prefix returns the key prefix ("bull").
 func (q *Queue) Prefix() string { return q.prefix }
 
 // Client returns the Redis client.
 func (q *Queue) Client() redis.UniversalClient { return q.client }
 
-// Add mirrors queue.add(name, data, opts).
+// Add mirrors queue.add(name, data, opts) (bullmq 6: no repeat option,
+// use UpsertJobScheduler).
 func (q *Queue) Add(ctx context.Context, name string, data any, opts *Obj) (*Job, error) {
-	if opts != nil && opts.Has("repeat") {
-		repeat := ObjFromMap(mustGet(opts, "repeat"))
-		if ed, ok := repeat.Get("endDate"); ok && ed != nil {
-			if ms, ok := dateMillis(ed); ok && ms < time.Now().UnixMilli() {
-				return nil, errors.New("End date must be greater than current timestamp")
-			}
-		}
-		merged := q.defaultJobOptions().Assign(opts)
-		return q.updateRepeatableJob(ctx, name, data, merged, true)
-	}
 	var jobID any
 	if opts != nil {
 		jobID, _ = opts.Get("jobId")
 	}
 	if s, ok := jobID.(string); ok && (s == "0" || strings.HasPrefix(s, "0:")) {
-		return nil, errors.New("JobId cannot be '0' or start with 0:")
+		return nil, errors.New("JobId cannot be '0' or start with '0:'")
 	}
 	merged := q.defaultJobOptions().Assign(opts).Set("jobId", jobID)
 	return q.createJob(ctx, name, data, merged)
@@ -209,12 +208,30 @@ func (q *Queue) GetJob(ctx context.Context, jobID string) (*Job, error) {
 // Remove mirrors queue.remove(jobId, { removeChildren: true }): 1 when the
 // job was removed, 0 when it is locked.
 func (q *Queue) Remove(ctx context.Context, jobID string) (int64, error) {
-	v, err := runCommand(ctx, q.client, "removeJob", q.ToKey(""), q.ToKey("meta"), jobID, 1).Result()
+	v, err := runCommand(ctx, q.client, "removeJob", q.ToKey(jobID), q.keys["repeat"], jobID, 1, q.ToKey("")).Result()
 	if err != nil {
 		return 0, err
 	}
 	n, _ := replyInt(v)
+	if n < 0 {
+		return 0, finishedError(n, jobID, "", "removeJob", "")
+	}
 	return n, nil
+}
+
+// RemoveDeduplicationKey mirrors queue.removeDeduplicationKey(id): the
+// number of keys removed.
+func (q *Queue) RemoveDeduplicationKey(ctx context.Context, id string) (int64, error) {
+	return q.client.Del(ctx, q.keys["de"]+":"+id).Result()
+}
+
+// GetDeduplicationJobID mirrors queue.getDeduplicationJobId(id).
+func (q *Queue) GetDeduplicationJobID(ctx context.Context, id string) (string, error) {
+	v, err := q.client.Get(ctx, q.keys["de"]+":"+id).Result()
+	if errors.Is(err, redis.Nil) {
+		return "", nil
+	}
+	return v, err
 }
 
 // GetCounts mirrors queue.getJobCounts(...types).
@@ -273,6 +290,14 @@ func finishedError(code int64, jobID, parentKey, command, state string) error {
 		return fmt.Errorf("Lock mismatch for job %s. Cmd %s from %s", jobID, command, state)
 	case errParentJobCannotBeReplaced:
 		return fmt.Errorf("The parent job %s cannot be replaced. %s", parentKey, command)
+	case errJobBelongsToJobScheduler:
+		return fmt.Errorf("Job %s belongs to a job scheduler and cannot be removed directly. %s", jobID, command)
+	case errJobHasFailedChildren:
+		return &UnrecoverableError{Message: fmt.Sprintf("Cannot complete job %s because it has at least one failed child. %s", jobID, command)}
+	case errSchedulerJobIDCollision:
+		return fmt.Errorf("Cannot create job scheduler iteration - job ID already exists. %s", command)
+	case errSchedulerJobSlotsBusy:
+		return fmt.Errorf("Cannot create job scheduler iteration - current and next time slots already have jobs. %s", command)
 	}
 	return fmt.Errorf("Unknown code %d error for %s. %s", code, jobID, command)
 }
