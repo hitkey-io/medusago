@@ -104,6 +104,8 @@ PRUNE_PATHS=(
   packages/core/types/src/audit
   packages/core/types/src/http/audit-log
   packages/core/js-sdk/src/admin/audit-log.ts
+  packages/admin/dashboard/src/routes/audit-logs
+  packages/admin/dashboard/src/hooks/api/audit-logs.tsx
 )
 PRUNE_LINES=(
   'packages/core/types/src/index.ts|^export \* from "\./audit"$'
@@ -111,6 +113,8 @@ PRUNE_LINES=(
   'packages/core/types/src/http/index.ts|^export \* from "\./audit-log"$'
   'packages/core/js-sdk/src/admin/index.ts|^import \{ AuditLog \} from "\./audit-log\.js"$'
   'packages/core/js-sdk/src/admin/index.ts|^    this\.auditLog = new AuditLog\(client\)$'
+  'packages/admin/dashboard/src/hooks/api/index.ts|^export \* from "\./audit-logs"$'
+  'packages/admin/dashboard/src/dashboard-app/routes/get-route.map.tsx|^import \{ auditModuleLoader \} from "\.\./\.\./routes/audit-logs/common/audit-module-loader"$'
 )
 for p in "${PRUNE_PATHS[@]}"; do rm -rf "${ROOT:?}/$p"; done
 for entry in "${PRUNE_LINES[@]}"; do
@@ -125,6 +129,17 @@ import re, sys
 path = sys.argv[1]
 s = open(path).read()
 s = re.sub(r"  /\*\*\n   \* @tags audit\n   \*/\n  public auditLog: AuditLog\n", "", s)
+open(path, "w").write(s)
+PY
+# The audit log routes of the dashboard settings (their pages are pruned above; the settings
+# menu entry stays, it only shows when the audit module is installed, which MedusaGo never is).
+python3 - "$ROOT/packages/admin/dashboard/src/dashboard-app/routes/get-route.map.tsx" <<'PY'
+import re, sys
+path = sys.argv[1]
+s = open(path).read()
+s, n = re.subn(r'\n( +)\{\n\1  path: "audit-logs",\n.*?\n\1\},', "", s, count=1, flags=re.S)
+if n != 1 and "audit-logs" in s:
+    sys.exit("sync-upstream: could not prune the audit-logs route of the dashboard")
 open(path, "w").write(s)
 PY
 
