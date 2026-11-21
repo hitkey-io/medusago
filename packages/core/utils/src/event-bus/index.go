@@ -29,10 +29,11 @@ type Subscribable interface {
 	Subscribe(event string, sub Subscriber)
 }
 
-// EventPriority mirrors EventPriority.
+// EventPriority mirrors EventPriority. LOWEST is 2^21 - 1, the highest
+// priority value BullMQ 6 accepts.
 var EventPriority = struct {
 	CRITICAL, HIGH, DEFAULT, LOW, LOWEST int
-}{CRITICAL: 10, HIGH: 50, DEFAULT: 100, LOW: 500, LOWEST: 1 << 21}
+}{CRITICAL: 10, HIGH: 50, DEFAULT: 100, LOW: 500, LOWEST: 1<<21 - 1}
 
 // WithCreatedAtMetadata mirrors withCreatedAtMetadata.
 func WithCreatedAtMetadata(m *dal.Record) *dal.Record { return withDate(m, "created_at") }

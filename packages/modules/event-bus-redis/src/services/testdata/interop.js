@@ -2,8 +2,9 @@
 // RedisEventBusService (built @medusajs/event-bus-redis of the reference
 // checkout). node interop.js <reference dir> <redis url> <action> <json>
 //
-//   emit     { messages, release }  emits (grouped ones are released when
-//                                    release is set); no worker runs
+//   emit     { messages, release, options }  emits (grouped ones are
+//                                    released when release is set) with the
+//                                    emit options; no worker runs
 //   stage    { messages }           emits grouped messages, prints the
 //                                    staged list
 //   consume  { events, count }      runs a worker with subscribers for the
@@ -37,7 +38,7 @@ async function main() {
     for (const m of input.messages) {
       service.subscribe(m.name, async () => {})
     }
-    await service.emit(input.messages)
+    await service.emit(input.messages, input.options)
     if (action === "stage") {
       const gid = input.messages[0].metadata.eventGroupId
       out.staged = await connection.lrange(`staging:${gid}`, 0, -1)

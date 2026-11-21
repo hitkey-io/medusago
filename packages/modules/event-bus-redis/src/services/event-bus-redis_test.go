@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -31,7 +32,16 @@ func setup(t *testing.T) (string, string) {
 	}
 	ref := os.Getenv("MEDUSA_REFERENCE_DIR")
 	if ref == "" {
-		ref, _ = filepath.Abs("../../../../../reference/medusa")
+		// the repository root (or, from a git worktree, an enclosing
+		// checkout) holds reference/medusa
+		cur, _ := filepath.Abs(".")
+		for {
+			ref = filepath.Join(cur, "reference/medusa")
+			if _, err := os.Stat(ref); err == nil || filepath.Dir(cur) == cur {
+				break
+			}
+			cur = filepath.Dir(cur)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(ref, "packages/modules/event-bus-redis/dist")); err != nil {
 		t.Skip("built reference not available")
@@ -179,6 +189,86 @@ func TestStagedEventsMatchNode(t *testing.T) {
 	if norm(staged[0]) != norm(want) {
 		t.Fatalf("staged\n%s\nwant\n%s", staged[0], want)
 	}
+}
+
+// TestJobOptionsMatchNode: custom job ids containing ":" are stored with
+// "|", the deprecated debounce option becomes deduplication, and an
+// out-of-range priority falls back to the default: the jobs Go adds are
+// the ones Node.js adds (but the timestamps).
+func TestJobOptionsMatchNode(t *testing.T) {
+	url, ref := setup(t)
+	opt, _ := redis.ParseURL(url)
+	c := redis.NewClient(opt)
+	defer c.Close()
+	ctx := context.Background()
+	messages := []any{
+		map[string]any{"name": "order.placed", "data": map[string]any{"id": "order_1"}, "options": map[string]any{"jobId": "order:placed:order_1"}},
+		map[string]any{"name": "order.debounced", "data": map[string]any{"id": "order_2"}, "options": map[string]any{"debounce": map[string]any{"id": "deb:1", "ttl": 5000}}},
+		map[string]any{"name": "order.lowest", "data": map[string]any{"id": "order_3"}, "options": map[string]any{"priority": 2097152}},
+		map[string]any{"name": "order.grouped", "data": map[string]any{"id": "order_4"}, "metadata": map[string]any{"eventGroupId": "g5"},
+			"options": map[string]any{"jobId": "grouped:order_4"}},
+	}
+	snapshot := func() string {
+		var out []string
+		keys, _ := c.Keys(ctx, "RedisEventBusService:*").Result()
+		sort.Strings(keys)
+		for _, k := range keys {
+			switch c.Type(ctx, k).Val() {
+			case "hash":
+				h := c.HGetAll(ctx, k).Val()
+				delete(h, "timestamp")
+				if d, ok := h["data"]; ok {
+					h["data"] = dateRe.ReplaceAllString(d, `"<date>"`)
+				}
+				b, _ := json.Marshal(h)
+				out = append(out, k+" "+string(b))
+			case "zset":
+				out = append(out, k+" "+strings.Join(c.ZRange(ctx, k, 0, -1).Val(), ","))
+			case "list":
+				out = append(out, k+" "+strings.Join(c.LRange(ctx, k, 0, -1).Val(), ","))
+			case "string":
+				out = append(out, k+" "+c.Get(ctx, k).Val())
+			}
+		}
+		return strings.Join(out, "\n")
+	}
+	node(t, ref, url, "emit", map[string]any{"release": true, "messages": messages, "options": map[string]any{"attempts": 2}})
+	want := snapshot()
+	deleteKeys(t, c, "RedisEventBusService:*", "staging:*")
+	s := newService(t, url)
+	var msgs []composer.Message
+	for _, raw := range messages {
+		m := raw.(map[string]any)
+		msg := composer.Message{Name: m["name"].(string), Data: toRecord(m["data"]), Options: toRecord(m["options"])}
+		if md, ok := m["metadata"]; ok {
+			msg.Metadata = toRecord(md)
+		}
+		s.Subscribe(msg.Name, func(context.Context, eventbus.Event) error { return nil })
+		msgs = append(msgs, msg)
+	}
+	if err := s.EmitWithOptions(ctx, msgs, record("attempts", 2)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReleaseGroupedEvents(ctx, "g5"); err != nil {
+		t.Fatal(err)
+	}
+	got := snapshot()
+	if got != want {
+		t.Fatalf("queue differs\n--- node\n%s\n--- go\n%s", want, got)
+	}
+	if !strings.Contains(got, "RedisEventBusService:events-queue:order|placed|order_1 ") ||
+		!strings.Contains(got, "RedisEventBusService:events-queue:de:deb:1 ") {
+		t.Fatalf("job ids\n%s", got)
+	}
+}
+
+var dateRe = regexp.MustCompile(`"\d{4}-\d\d-\d\dT[0-9:.]+Z"`)
+
+func toRecord(v any) *dal.Record {
+	b, _ := json.Marshal(v)
+	r, _ := dal.DecodeOrderedJSON(b)
+	rec, _ := r.(*dal.Record)
+	return rec
 }
 
 func mustGet(r *dal.Record, k string) any {

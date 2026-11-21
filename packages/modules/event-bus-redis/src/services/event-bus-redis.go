@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -117,7 +119,13 @@ func NewRedisEventBusService(ctx context.Context, logger *slog.Logger, opts Opti
 	if opts.RedisURL == "" {
 		return nil, errors.New("No `redisUrl` provided in project config. It is required for the Redis Event Bus.")
 	}
-	client := ioredis.New(opts.RedisURL, opts.RedisOptions)
+	// the loader's connection options: maxRetriesPerRequest null (no limit,
+	// required by bullmq), no ready check, lazy connect, then redisOptions
+	redisOptions := map[string]any{"maxRetriesPerRequest": nil, "enableReadyCheck": false, "lazyConnect": true}
+	for k, v := range opts.RedisOptions {
+		redisOptions[k] = v
+	}
+	client := ioredis.New(opts.RedisURL, redisOptions)
 	if err := client.Ping(ctx).Err(); err != nil {
 		logger.Error(fmt.Sprintf("An error occurred while connecting to Redis in module 'event-bus-redis':\n %v", err))
 	} else {
@@ -251,7 +259,7 @@ func (s *RedisEventBusService) EmitWithOptions(ctx context.Context, messages []c
 		for _, e := range s.buildEvents(withSubscribers, opts) {
 			jobs = append(jobs, bullmq.BulkJob{Name: e.name, Data: e.data, Opts: e.opts})
 		}
-		if _, err := s.queue.AddBulk(ctx, jobs); err != nil {
+		if err := s.addJobs(ctx, jobs); err != nil {
 			return err
 		}
 	}
@@ -261,6 +269,29 @@ func (s *RedisEventBusService) EmitWithOptions(ctx context.Context, messages []c
 		}
 	}
 	return nil
+}
+
+// addJobs mirrors addJobs: bullmq 6 rejects custom job ids containing ":"
+// (they are stored with "|") and removed the debounce option (passed as
+// deduplication, which takes precedence).
+func (s *RedisEventBusService) addJobs(ctx context.Context, jobs []bullmq.BulkJob) error {
+	out := make([]bullmq.BulkJob, len(jobs))
+	for i, j := range jobs {
+		opts := j.Opts.Clone()
+		debounce, _ := opts.Get("debounce")
+		opts.Delete("debounce")
+		jobID, _ := opts.Get("jobId")
+		if id, ok := jobID.(string); ok {
+			jobID = strings.ReplaceAll(id, ":", "|")
+		}
+		opts.Set("jobId", jobID)
+		if d, ok := opts.Get("deduplication"); !ok || d == nil {
+			opts.Set("deduplication", debounce)
+		}
+		out[i] = bullmq.BulkJob{Name: j.Name, Data: j.Data, Opts: opts}
+	}
+	_, err := s.queue.AddBulk(ctx, out)
+	return err
 }
 
 type builtEvent struct {
@@ -292,7 +323,7 @@ func (s *RedisEventBusService) buildEvents(messages []composer.Message, options 
 		if p, ok := final.Get("priority"); ok && p != nil {
 			n := toFloat(p)
 			if n < 1 || n > float64(eventbus.EventPriority.LOWEST) {
-				s.logger.Warn(fmt.Sprintf("Invalid priority value: %v for event %s. Must be between 1 and %d", p, m.Name, eventbus.EventPriority.LOWEST))
+				s.logger.Warn(fmt.Sprintf("Invalid priority value: %s for event %s. Must be between 1 and %d", jsNumberString(p), m.Name, eventbus.EventPriority.LOWEST))
 				final.Set("priority", eventbus.EventPriority.DEFAULT)
 				s.logger.Warn(fmt.Sprintf("Setting priority to default value: %d for event %s", eventbus.EventPriority.DEFAULT, m.Name))
 			}
@@ -300,6 +331,17 @@ func (s *RedisEventBusService) buildEvents(messages []composer.Message, options 
 		out = append(out, builtEvent{name: m.Name, data: event, opts: final})
 	}
 	return out
+}
+
+// jsNumberString mirrors `${priority}` for a number.
+func jsNumberString(v any) string {
+	switch n := v.(type) {
+	case float64:
+		return strconv.FormatFloat(n, 'f', -1, 64)
+	case float32:
+		return strconv.FormatFloat(float64(n), 'f', -1, 32)
+	}
+	return fmt.Sprint(v)
 }
 
 func toFloat(v any) float64 {
@@ -410,7 +452,7 @@ func (s *RedisEventBusService) ReleaseGroupedEvents(ctx context.Context, eventGr
 		jobs = append(jobs, bullmq.BulkJob{Name: e.name, Data: data, Opts: e.opts})
 	}
 	if len(jobs) > 0 {
-		if _, err := s.queue.AddBulk(ctx, jobs); err != nil {
+		if err := s.addJobs(ctx, jobs); err != nil {
 			return err
 		}
 	}
