@@ -1,0 +1,109 @@
+[
+ {
+  "name": "login",
+  "method": "POST",
+  "path": "/auth/user/emailpass",
+  "body": {
+   "email": "admin@medusa-test.com",
+   "password": "supersecret"
+  }
+ },
+ {
+  "name": "me",
+  "method": "GET",
+  "bearer": "login",
+  "path": "/admin/users/me?fields=id,email"
+ },
+ {
+  "name": "export",
+  "method": "POST",
+  "bearer": "login",
+  "path": "/admin/products/export"
+ },
+ {
+  "name": "notifications",
+  "method": "GET",
+  "bearer": "login",
+  "path": "/admin/notifications?fields=id,to,channel,template,data,status",
+  "until": "notifications.0.status=success"
+ },
+ {
+  "name": "notification",
+  "method": "GET",
+  "bearer": "login",
+  "path": "/admin/notifications/{{notifications.notifications.0.id}}?fields=id,to,channel,template,data,status"
+ },
+ {
+  "name": "invite",
+  "method": "POST",
+  "bearer": "login",
+  "path": "/admin/invites",
+  "body": {
+   "email": "second.admin@example.test"
+  }
+ },
+ {
+  "name": "register",
+  "method": "POST",
+  "path": "/auth/user/emailpass/register",
+  "body": {
+   "email": "second.admin@example.test",
+   "password": "test-pass-123"
+  }
+ },
+ {
+  "name": "accept",
+  "method": "POST",
+  "bearer": "register",
+  "path": "/admin/invites/accept?token={{invite.invite.token}}",
+  "body": {
+   "first_name": "Second",
+   "last_name": "Admin"
+  }
+ },
+ {
+  "name": "login2",
+  "method": "POST",
+  "path": "/auth/user/emailpass",
+  "body": {
+   "email": "second.admin@example.test",
+   "password": "test-pass-123"
+  }
+ },
+ {
+  "name": "notifications_other",
+  "method": "GET",
+  "bearer": "login2",
+  "path": "/admin/notifications?fields=id,to,channel,template,data,status"
+ },
+ {
+  "name": "notification_other",
+  "method": "GET",
+  "bearer": "login2",
+  "path": "/admin/notifications/{{notifications.notifications.0.id}}?fields=id,to,channel,template,data,status"
+ },
+ {
+  "name": "notifications_other_q",
+  "method": "GET",
+  "bearer": "login2",
+  "path": "/admin/notifications?q=export&fields=id"
+ },
+ {
+  "name": "notifications_q",
+  "method": "GET",
+  "bearer": "login",
+  "path": "/admin/notifications?q=export&fields=id,to"
+ },
+ {
+  "name": "notifications_channel",
+  "method": "GET",
+  "bearer": "login",
+  "path": "/admin/notifications?channel=feed&fields=id,to"
+ },
+ {
+  "name": "notification_missing",
+  "method": "GET",
+  "bearer": "login",
+  "path": "/admin/notifications/noti_missing"
+ }
+]

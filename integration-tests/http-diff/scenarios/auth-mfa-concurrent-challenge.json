@@ -1,0 +1,130 @@
+[
+ {
+  "name": "login",
+  "method": "POST",
+  "path": "/auth/user/emailpass",
+  "body": {
+   "email": "admin@medusa-test.com",
+   "password": "supersecret"
+  }
+ },
+ {
+  "name": "enroll",
+  "method": "POST",
+  "bearer": "login",
+  "path": "/auth/mfa/factors",
+  "body": {
+   "provider": "totp",
+   "label": "Admin device",
+   "metadata": {
+    "device": "phone"
+   }
+  }
+ },
+ {
+  "name": "verify",
+  "method": "POST",
+  "bearer": "login",
+  "path": "/auth/mfa/factors/{{enroll.mfa_factor.id}}/verify",
+  "body": {
+   "code": "__TOTP__"
+  },
+  "totp": "enroll.secret"
+ },
+ {
+  "name": "login_mfa",
+  "method": "POST",
+  "path": "/auth/user/emailpass",
+  "body": {
+   "email": "admin@medusa-test.com",
+   "password": "supersecret"
+  }
+ },
+ {
+  "name": "guess_0",
+  "method": "POST",
+  "bearer": "login_mfa",
+  "path": "/auth/mfa/challenges/{{login_mfa.mfa_challenge.id}}/verify",
+  "body": {
+   "method": "totp",
+   "code": "000000"
+  },
+  "parallel": "guesses",
+  "ignore": [
+   "message"
+  ]
+ },
+ {
+  "name": "guess_1",
+  "method": "POST",
+  "bearer": "login_mfa",
+  "path": "/auth/mfa/challenges/{{login_mfa.mfa_challenge.id}}/verify",
+  "body": {
+   "method": "totp",
+   "code": "000001"
+  },
+  "parallel": "guesses",
+  "ignore": [
+   "message"
+  ]
+ },
+ {
+  "name": "guess_2",
+  "method": "POST",
+  "bearer": "login_mfa",
+  "path": "/auth/mfa/challenges/{{login_mfa.mfa_challenge.id}}/verify",
+  "body": {
+   "method": "totp",
+   "code": "000002"
+  },
+  "parallel": "guesses",
+  "ignore": [
+   "message"
+  ]
+ },
+ {
+  "name": "guess_3",
+  "method": "POST",
+  "bearer": "login_mfa",
+  "path": "/auth/mfa/challenges/{{login_mfa.mfa_challenge.id}}/verify",
+  "body": {
+   "method": "totp",
+   "code": "000003"
+  },
+  "parallel": "guesses",
+  "ignore": [
+   "message"
+  ]
+ },
+ {
+  "name": "guess_4",
+  "method": "POST",
+  "bearer": "login_mfa",
+  "path": "/auth/mfa/challenges/{{login_mfa.mfa_challenge.id}}/verify",
+  "body": {
+   "method": "totp",
+   "code": "000004"
+  },
+  "parallel": "guesses",
+  "ignore": [
+   "message"
+  ]
+ },
+ {
+  "name": "right_code",
+  "method": "POST",
+  "bearer": "login_mfa",
+  "path": "/auth/mfa/challenges/{{login_mfa.mfa_challenge.id}}/verify",
+  "body": {
+   "method": "totp",
+   "code": "__TOTP__"
+  },
+  "totp": "enroll.secret"
+ },
+ {
+  "name": "me_partial",
+  "method": "GET",
+  "bearer": "login_mfa",
+  "path": "/admin/users/me?fields=id"
+ }
+]
