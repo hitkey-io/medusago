@@ -9,15 +9,15 @@
     KEYS[6] 'pc' priority counter
     KEYS[7] 'marker'
     ARGV[1] priority value
-    ARGV[2] job key
+    ARGV[2] prefix key
     ARGV[3] job id
     ARGV[4] lifo
     Output:
        0  - OK
       -1  - Missing job
 ]]
-local jobKey = ARGV[2]
 local jobId = ARGV[3]
+local jobKey = ARGV[2] .. jobId
 local priority = tonumber(ARGV[1])
 local rcall = redis.call
 -- Includes
@@ -41,32 +41,34 @@ end
   Function to add job considering priority.
 ]]
 -- Includes
+--[[
+  Function to get priority score.
+]]
+local function getPriorityScore(priority, priorityCounterKey)
+  local prioCounter = rcall("INCR", priorityCounterKey)
+  return priority * 0x100000000 + prioCounter % 0x100000000
+end
 local function addJobWithPriority(markerKey, prioritizedKey, priority, jobId, priorityCounterKey,
   isPausedOrMaxed)
-  local prioCounter = rcall("INCR", priorityCounterKey)
-  local score = priority * 0x100000000 + prioCounter % 0x100000000
+  local score = getPriorityScore(priority, priorityCounterKey)
   rcall("ZADD", prioritizedKey, score, jobId)
   addBaseMarkerIfNeeded(markerKey, isPausedOrMaxed)
 end
 --[[
-  Function to check for the meta.paused key to decide if we are paused or not
+  Function to check if queue is paused or maxed
   (since an empty list and !EXISTS are not really the same).
 ]]
-local function getTargetQueueList(queueMetaKey, activeKey, waitKey, pausedKey)
+local function isQueuePausedOrMaxed(queueMetaKey, activeKey)
   local queueAttributes = rcall("HMGET", queueMetaKey, "paused", "concurrency")
   if queueAttributes[1] then
-    return pausedKey, true
+    return true
   else
     if queueAttributes[2] then
       local activeCount = rcall("LLEN", activeKey)
-      if activeCount >= tonumber(queueAttributes[2]) then
-        return waitKey, true
-      else
-        return waitKey, false
-      end
+      return activeCount >= tonumber(queueAttributes[2])
     end
   end
-  return waitKey, false
+  return false
 end
 --[[
   Function to push back job considering priority in front of same prioritized jobs.
@@ -77,11 +79,11 @@ local function pushBackJobWithPriority(prioritizedKey, priority, jobId)
   local score = priority * 0x100000000
   rcall("ZADD", prioritizedKey, score, jobId)
 end
-local function reAddJobWithNewPriority( prioritizedKey, markerKey, targetKey,
+local function reAddJobWithNewPriority( prioritizedKey, markerKey, waitKey,
     priorityCounter, lifo, priority, jobId, isPausedOrMaxed)
     if priority == 0 then
         local pushCmd = lifo and 'RPUSH' or 'LPUSH'
-        addJobInTargetList(targetKey, markerKey, pushCmd, isPausedOrMaxed, jobId)
+        addJobInTargetList(waitKey, markerKey, pushCmd, isPausedOrMaxed, jobId)
     else
         if lifo then
             pushBackJobWithPriority(prioritizedKey, priority, jobId)
@@ -93,16 +95,19 @@ local function reAddJobWithNewPriority( prioritizedKey, markerKey, targetKey,
 end
 if rcall("EXISTS", jobKey) == 1 then
     local metaKey = KEYS[3]
-    local target, isPausedOrMaxed = getTargetQueueList(metaKey, KEYS[5], KEYS[1], KEYS[2])
+    local activeKey = KEYS[5]
+    local waitKey = KEYS[1]
+    local pausedKey = KEYS[2]
+    local isPausedOrMaxed = isQueuePausedOrMaxed(metaKey, activeKey)
     local prioritizedKey = KEYS[4]
     local priorityCounterKey = KEYS[6]
     local markerKey = KEYS[7]
     -- Re-add with the new priority
-    if rcall("ZREM", KEYS[4], jobId) > 0 then
-        reAddJobWithNewPriority( prioritizedKey, markerKey, target,
+    if rcall("ZREM", prioritizedKey, jobId) > 0 then
+        reAddJobWithNewPriority( prioritizedKey, markerKey, waitKey,
             priorityCounterKey, ARGV[4] == '1', priority, jobId, isPausedOrMaxed)
-    elseif rcall("LREM", target, -1, jobId) > 0 then
-        reAddJobWithNewPriority( prioritizedKey, markerKey, target,
+    elseif rcall("LREM", waitKey, -1, jobId) > 0 then
+        reAddJobWithNewPriority( prioritizedKey, markerKey, waitKey,
             priorityCounterKey, ARGV[4] == '1', priority, jobId, isPausedOrMaxed)
     end
     rcall("HSET", jobKey, "priority", priority)

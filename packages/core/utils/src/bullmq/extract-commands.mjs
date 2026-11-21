@@ -24,7 +24,8 @@ fs.rmSync(outDir, { recursive: true, force: true })
 fs.mkdirSync(outDir, { recursive: true })
 let count = 0
 for (const file of fs.readdirSync(scriptsDir).sort()) {
-  if (!file.endsWith(".js") || file === "index.js") continue
+  // relay* commands belong to the bullmq Relay (pub/sub), unused here
+  if (!file.endsWith(".js") || file === "index.js" || file.startsWith("relay")) continue
   const mod = require(path.join(scriptsDir, file))
   for (const def of Object.values(mod)) {
     fs.writeFileSync(path.join(outDir, `${def.name}-${def.keys}.lua`), def.content)

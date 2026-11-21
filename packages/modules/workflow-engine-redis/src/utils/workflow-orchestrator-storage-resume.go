@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -142,8 +143,16 @@ func (s *RedisDistributedTransactionStorage) LockTransaction(ctx context.Context
 	}
 }
 
-// stepTimeoutJobID mirrors getJobId(STEP_TIMEOUT, transaction, step).
+// stepTimeoutJobID mirrors getJobId(STEP_TIMEOUT, transaction, step):
+// bullmq 6 rejects custom job ids containing ":", so the parts are joined
+// with "|".
 func stepTimeoutJobID(job composer.StepTimeoutJob) string {
+	return strings.ReplaceAll(legacyStepTimeoutJobID(job), ":", "|")
+}
+
+// legacyStepTimeoutJobID mirrors getLegacyJobId(STEP_TIMEOUT, transaction,
+// step): the id of jobs enqueued before the bullmq 6 upgrade.
+func legacyStepTimeoutJobID(job composer.StepTimeoutJob) string {
 	return JobTypeStepTimeout + ":" + job.WorkflowID + ":" + job.TransactionID + ":" + job.StepID
 }
 
@@ -155,12 +164,22 @@ func (s *RedisDistributedTransactionStorage) ScheduleStepTimeout(ctx context.Con
 	return err
 }
 
-// ClearStepTimeout mirrors clearStepTimeout (removeJob: only a job not
-// started yet).
+// ClearStepTimeout mirrors clearStepTimeout (removeJob: the job, or the
+// one enqueued with the legacy id, when it has not started yet).
 func (s *RedisDistributedTransactionStorage) ClearStepTimeout(ctx context.Context, job composer.StepTimeoutJob) error {
 	j, err := s.queue.GetJob(ctx, stepTimeoutJobID(job))
-	if err != nil || j == nil {
+	if err != nil {
 		return err
+	}
+	legacy, err := s.queue.GetJob(ctx, legacyStepTimeoutJobID(job))
+	if err != nil {
+		return err
+	}
+	if j == nil {
+		j = legacy
+	}
+	if j == nil {
+		return nil
 	}
 	if j.AttemptsStarted == 0 {
 		return j.Remove(ctx)
@@ -172,8 +191,8 @@ func (s *RedisDistributedTransactionStorage) ClearStepTimeout(ctx context.Contex
 var allowedJobs = map[string]bool{JobTypeRetry: true, JobTypeStepTimeout: true, JobTypeTransactionTimeout: true}
 
 // processMainJob mirrors the main worker: retry, step and transaction
-// timeout jobs resume the transaction (executeTransaction); legacy
-// schedule jobs are removed.
+// timeout jobs resume the transaction (executeTransaction); the scheduler
+// of a legacy schedule job (main queue, before 2.6) is removed.
 func (s *RedisDistributedTransactionStorage) processMainJob(ctx context.Context, job *bullmq.Job) (any, error) {
 	data, _ := job.Data.(*bullmq.Obj)
 	s.logger.Debug(fmt.Sprintf("executing job %s from queue %s", job.Name, s.opts.QueueName))
@@ -184,9 +203,9 @@ func (s *RedisDistributedTransactionStorage) processMainJob(ctx context.Context,
 			return nil, err
 		}
 	}
-	if job.Name == JobTypeSchedule {
-		jobID, _ := mustGet(data, "jobId").(string)
-		return nil, s.Remove(jobID)
+	if job.Name == JobTypeSchedule && job.RepeatJobKey != "" {
+		_, err := s.queue.RemoveJobScheduler(ctx, job.RepeatJobKey)
+		return nil, err
 	}
 	return nil, nil
 }

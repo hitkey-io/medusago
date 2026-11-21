@@ -272,7 +272,8 @@ func (w *Worker) moveToActive(ctx context.Context) (*Job, error) {
 }
 
 // nextJobFromReply mirrors raw2NextJobData + nextJobFromJobData (the next
-// iteration of a repeatable job is scheduled when one is fetched).
+// iteration of a job scheduler is scheduled when one of its jobs is
+// fetched).
 func (w *Worker) nextJobFromReply(ctx context.Context, v any, token string) (*Job, error) {
 	arr, _ := v.([]any)
 	if len(arr) == 0 {
@@ -297,9 +298,15 @@ func (w *Worker) nextJobFromReply(ctx context.Context, v any, token string) (*Jo
 	}
 	job := jobFromArray(w.queue, fields, id)
 	job.Token = token
-	if job.Opts.Has("repeat") {
-		if _, err := w.queue.updateRepeatableJob(ctx, job.Name, job.Data, job.Opts, false); err != nil {
-			w.logger.Error(fmt.Sprintf("bullmq: failed to schedule the next repeatable job %s: %v", job.Name, err))
+	if job.RepeatJobKey != "" {
+		if err := w.queue.scheduleNextIteration(ctx, job); err != nil {
+			// upstream emits the error and still processes the job when the
+			// key is a legacy repeatable one; other failures drop the job
+			// for this fetch (it stays active and stalls back to wait)
+			w.logger.Error(fmt.Sprintf("Failed to add repeatable job for next iteration: %v", err))
+			if !HasLegacyRepeatableKeyShape(job.RepeatJobKey) {
+				return nil, nil
+			}
 		}
 	}
 	return job, nil
@@ -309,6 +316,14 @@ func (w *Worker) nextJobFromReply(ctx context.Context, v any, token string) (*Jo
 func (w *Worker) processJob(ctx context.Context, job *Job) {
 	w.inflight.Store(job, time.Now().UnixMilli())
 	defer w.inflight.Delete(job)
+	// a job that stalled more than allowed (deferredFailure) fails
+	// without being processed
+	if job.DeferredFailure != "" {
+		if ferr := w.moveToFailed(ctx, job, &UnrecoverableError{Message: job.DeferredFailure}); ferr != nil {
+			w.logger.Error(fmt.Sprintf("bullmq: %v", ferr))
+		}
+		return
+	}
 	result, err := callProcessor(ctx, w.processor, job)
 	if err == nil {
 		if cerr := w.moveToCompleted(ctx, job, result); cerr != nil {
@@ -334,8 +349,9 @@ func callProcessor(ctx context.Context, p Processor, job *Job) (res any, err err
 	return p(ctx, job)
 }
 
-// lockLoop mirrors startLockExtenderTimer: the locks of the running jobs
-// are renewed every lockRenewTime / 2.
+// lockLoop mirrors LockManager.startLockExtenderTimer: every
+// lockRenewTime / 2 the locks of the running jobs not renewed for
+// lockRenewTime / 2 are extended in one extendLocks command.
 func (w *Worker) lockLoop(ctx context.Context) {
 	renew := time.Duration(w.opts.LockDuration/2) * time.Millisecond
 	t := time.NewTicker(renew / 2)
@@ -347,18 +363,31 @@ func (w *Worker) lockLoop(ctx context.Context) {
 		case <-t.C:
 		}
 		now := time.Now().UnixMilli()
+		var ids, tokens []any
 		w.inflight.Range(func(k, v any) bool {
 			job := k.(*Job)
 			if v.(int64)+int64(renew/time.Millisecond)/2 < now {
 				w.inflight.Store(job, now)
-				q := w.queue
-				res, err := runCommand(ctx, q.client, "extendLock", q.ToKey(job.ID)+":lock", q.keys["stalled"], job.Token, w.opts.LockDuration, job.ID).Result()
-				if n, _ := replyInt(res); err != nil || n == 0 {
-					w.logger.Error(fmt.Sprintf("could not renew lock for job %s", job.ID))
-				}
+				ids = append(ids, job.ID)
+				tokens = append(tokens, job.Token)
 			}
 			return true
 		})
+		if len(ids) == 0 {
+			continue
+		}
+		q := w.queue
+		res, err := runCommand(ctx, q.client, "extendLocks", q.keys["stalled"], q.ToKey(""), pack(tokens), pack(ids), w.opts.LockDuration).Result()
+		if err != nil && !errors.Is(err, redis.Nil) {
+			if ctx.Err() == nil {
+				w.logger.Error(fmt.Sprintf("bullmq: %v", err))
+			}
+			continue
+		}
+		failed, _ := res.([]any)
+		for _, id := range failed {
+			w.logger.Error(fmt.Sprintf("could not renew lock for job %s", argString(id)))
+		}
 	}
 }
 
@@ -366,8 +395,8 @@ func (w *Worker) lockLoop(ctx context.Context) {
 func (w *Worker) stalledLoop(ctx context.Context) {
 	for {
 		q := w.queue
-		_, err := runCommand(ctx, q.client, "moveStalledJobsToWait", q.keys["stalled"], q.keys["wait"], q.keys["active"], q.keys["failed"],
-			q.keys["stalled-check"], q.keys["meta"], q.keys["paused"], q.keys["marker"], q.keys["events"],
+		_, err := runCommand(ctx, q.client, "moveStalledJobsToWait", q.keys["stalled"], q.keys["wait"], q.keys["active"],
+			q.keys["stalled-check"], q.keys["meta"], q.keys["paused"], q.keys["marker"], q.keys["events"], q.keys["repeat"],
 			w.opts.MaxStalledCount, q.ToKey(""), time.Now().UnixMilli(), w.opts.StalledInterval).Result()
 		if err != nil && ctx.Err() == nil && !errors.Is(err, redis.Nil) {
 			w.logger.Error(fmt.Sprintf("bullmq: stalled check of %s: %v", q.Name, err))

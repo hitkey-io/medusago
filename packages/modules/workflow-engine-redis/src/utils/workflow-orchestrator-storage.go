@@ -34,6 +34,13 @@ const (
 	defaultTTL = 30 * time.Second
 )
 
+// getNextIntervalStart mirrors getNextIntervalStart: bullmq job schedulers
+// run "every" jobs immediately on creation, unlike the repeatable jobs they
+// replace, which waited for the next interval boundary.
+func getNextIntervalStart(interval int64) int64 {
+	return (time.Now().UnixMilli()/interval + 1) * interval
+}
+
 // StorageOptions are the resolved loader registrations.
 type StorageOptions struct {
 	DB                   dal.Querier
@@ -55,8 +62,9 @@ type StorageOptions struct {
 // RedisDistributedTransactionStorage mirrors
 // RedisDistributedTransactionStorage: checkpoints of the running stored
 // transactions under dtrx:<workflowId>:<transactionId>, the
-// workflow_execution rows, the scheduled workflows as repeatable jobs of
-// the job queue and the expired executions cleaner.
+// workflow_execution rows, the scheduled workflows as bullmq job schedulers
+// (schedule_<workflowId>) of the job queue and the expired executions
+// cleaner (job scheduler clear-expired-executions of workflows-cleaner).
 //
 // The main queue holds the jobs that resume a stored transaction (retry,
 // step_timeout, transaction_timeout); its worker resumes them in this
@@ -89,11 +97,15 @@ func NewRedisDistributedTransactionStorage(ctx context.Context, opts StorageOpti
 	return s
 }
 
-// OnApplicationStart mirrors onApplicationStart: the repeatable jobs of the
-// main queue are removed (legacy schedules), the job and cleaner workers
-// run and the cleaner is scheduled every 30 minutes.
+// OnApplicationStart mirrors onApplicationStart: the repeatable jobs and
+// job schedulers of the main queue are removed (schedules of versions
+// before 2.6), the workers run, and on the cleaner queue every scheduler
+// but clear-expired-executions is removed before it is upserted (every 30
+// minutes from the next boundary). Scheduled workflows written by bullmq 5
+// (repeatable jobs schedule_<id>) are taken over when the workflows are
+// scheduled again at startup (upsertJobScheduler).
 func (s *RedisDistributedTransactionStorage) OnApplicationStart(ctx context.Context) error {
-	if err := removeAllRepeatableJobs(ctx, s.queue); err != nil {
+	if err := s.removeAllRepeatableJobs(ctx, s.queue, ""); err != nil {
 		return err
 	}
 	if !s.opts.IsWorkerMode {
@@ -116,12 +128,12 @@ func (s *RedisDistributedTransactionStorage) OnApplicationStart(ctx context.Cont
 	s.worker.Run(ctx)
 	s.jobWorker.Run(ctx)
 	s.cleanerWorker.Run(ctx)
-	_, err := s.cleanerQueue.Add(ctx, "cleaner", bullmq.NewObj(), bullmq.NewObj(
-		"repeat", bullmq.NewObj("every", ThirtyMinutesInMs),
-		"jobId", RepeatableClearerJobID,
-		"removeOnComplete", true,
-		"removeOnFail", true,
-	))
+	if err := s.removeAllRepeatableJobs(ctx, s.cleanerQueue, RepeatableClearerJobID); err != nil {
+		return err
+	}
+	_, err := s.cleanerQueue.UpsertJobScheduler(ctx, RepeatableClearerJobID,
+		bullmq.NewObj("every", ThirtyMinutesInMs, "startDate", getNextIntervalStart(ThirtyMinutesInMs)),
+		bullmq.JobTemplate{Name: "cleaner", Data: bullmq.NewObj(), Opts: bullmq.NewObj("removeOnComplete", true, "removeOnFail", true)})
 	return err
 }
 
@@ -139,14 +151,42 @@ func (s *RedisDistributedTransactionStorage) OnApplicationShutdown() {
 	}
 }
 
-func removeAllRepeatableJobs(ctx context.Context, q *bullmq.Queue) error {
-	jobs, err := q.GetRepeatableJobs(ctx)
+// removeAllRepeatableJobs mirrors removeAllRepeatableJobs(queue,
+// keepJobSchedulerId): every job scheduler or legacy repeatable job but the
+// kept one is removed. bullmq 6's getJobSchedulers throws on repeatable jobs
+// written by older versions, so the keys are read from the repeat sorted
+// set; removing a legacy repeatable job leaves its next run in the delayed
+// set, so the pending repeat:* runs (but the kept scheduler's) are removed
+// too.
+func (s *RedisDistributedTransactionStorage) removeAllRepeatableJobs(ctx context.Context, q *bullmq.Queue, keepJobSchedulerID string) error {
+	members, err := s.opts.Client.ZRange(ctx, q.Key("repeat"), 0, -1).Result()
 	if err != nil {
 		return err
 	}
-	for _, j := range jobs {
-		if _, err := q.RemoveRepeatableByKey(ctx, j.Key); err != nil {
+	var keys []string
+	for _, k := range members {
+		if k != keepJobSchedulerID {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	for _, k := range keys {
+		if _, err := q.RemoveJobScheduler(ctx, k); err != nil {
 			return err
+		}
+	}
+	keptJobIDPrefix := "repeat:" + keepJobSchedulerID + ":"
+	delayed, err := s.opts.Client.ZRange(ctx, q.Key("delayed"), 0, -1).Result()
+	if err != nil {
+		return err
+	}
+	for _, id := range delayed {
+		if strings.HasPrefix(id, "repeat:") && !strings.HasPrefix(id, keptJobIDPrefix) {
+			if _, err := q.Remove(ctx, id); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -178,8 +218,10 @@ func mustGet(o *bullmq.Obj, k string) any {
 	return v
 }
 
-// Schedule mirrors schedule(jobDefinition, schedulerOptions): a repeatable
-// "schedule" job keyed schedule_<jobId> in the job queue.
+// Schedule mirrors schedule(jobDefinition, schedulerOptions): the job
+// scheduler schedule_<jobId> of the job queue (cron pattern, or interval
+// from the next interval boundary), creating "schedule" jobs. A scheduler
+// (or a legacy repeatable job) with the same id is overridden.
 func (s *RedisDistributedTransactionStorage) Schedule(jobID string, opts composer.SchedulerOptions) error {
 	if opts.Cron != "" && opts.Interval != 0 {
 		return errors.New("Unable to register a job with both scheduler options interval and cron.")
@@ -191,28 +233,30 @@ func (s *RedisDistributedTransactionStorage) Schedule(jobID string, opts compose
 	if opts.NumberOfExecutions != nil {
 		limit = *opts.NumberOfExecutions
 	}
-	repeat := bullmq.NewObj("limit", limit, "key", JobTypeSchedule+"_"+jobID)
+	repeat := bullmq.NewObj("limit", limit)
 	if opts.Cron != "" {
 		repeat.Set("pattern", opts.Cron)
 	} else {
 		repeat.Set("every", opts.Interval)
+		repeat.Set("startDate", getNextIntervalStart(int64(opts.Interval)))
 	}
-	_, err := s.jobQueue.Add(context.Background(), JobTypeSchedule,
-		bullmq.NewObj("jobId", jobID, "schedulerOptions", bullmq.ObjFromMap(opts.Record())),
-		bullmq.NewObj(
-			"repeat", repeat,
+	_, err := s.jobQueue.UpsertJobScheduler(context.Background(), JobTypeSchedule+"_"+jobID, repeat, bullmq.JobTemplate{
+		Name: JobTypeSchedule,
+		Data: bullmq.NewObj("jobId", jobID, "schedulerOptions", bullmq.ObjFromMap(opts.Record())),
+		Opts: bullmq.NewObj(
 			"removeOnComplete", bullmq.NewObj("age", 86400, "count", 1000),
 			"removeOnFail", bullmq.NewObj("age", 604800, "count", 5000),
-		))
+		),
+	})
 	return err
 }
 
-// Remove mirrors remove(jobId).
+// Remove mirrors remove(jobId): removeJobScheduler(schedule_<jobId>).
 func (s *RedisDistributedTransactionStorage) Remove(jobID string) error {
 	if s.jobQueue == nil {
 		return nil
 	}
-	_, err := s.jobQueue.RemoveRepeatableByKey(context.Background(), JobTypeSchedule+"_"+jobID)
+	_, err := s.jobQueue.RemoveJobScheduler(context.Background(), JobTypeSchedule+"_"+jobID)
 	return err
 }
 
@@ -221,7 +265,7 @@ func (s *RedisDistributedTransactionStorage) RemoveAll(ctx context.Context) erro
 	if s.jobQueue == nil {
 		return nil
 	}
-	return removeAllRepeatableJobs(ctx, s.jobQueue)
+	return s.removeAllRepeatableJobs(ctx, s.jobQueue, "")
 }
 
 // KeyName mirrors TransactionOrchestrator.getKeyName("dtrx", workflowId,

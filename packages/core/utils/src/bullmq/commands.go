@@ -14,6 +14,13 @@ import (
 //go:embed commands/*.lua
 var commandFS embed.FS
 
+//go:embed VERSION
+var versionFile string
+
+// Version is the bullmq version the commands come from (the queue meta
+// "version" is "bullmq:<Version>").
+var Version = strings.TrimSpace(versionFile)
+
 // command is a bullmq Lua command (ioredis defineCommand with numberOfKeys).
 type command struct {
 	script  *redis.Script

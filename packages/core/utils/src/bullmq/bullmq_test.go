@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -39,7 +40,16 @@ func referenceDir(t *testing.T) string {
 	t.Helper()
 	dir := os.Getenv("MEDUSA_REFERENCE_DIR")
 	if dir == "" {
-		dir, _ = filepath.Abs("../../../../../reference/medusa")
+		// the repository root (or, from a git worktree, an enclosing
+		// checkout) holds reference/medusa
+		cur, _ := filepath.Abs(".")
+		for {
+			dir = filepath.Join(cur, "reference/medusa")
+			if _, err := os.Stat(dir); err == nil || filepath.Dir(cur) == cur {
+				break
+			}
+			cur = filepath.Dir(cur)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, "node_modules/bullmq")); err != nil {
 		t.Skip("bullmq reference not available")
@@ -90,35 +100,12 @@ func TestAddMatchesNode(t *testing.T) {
 		{"name": "prioritized", "data": map[string]any{"a": 1}, "opts": map[string]any{"removeOnComplete": true, "attempts": 1, "priority": 100}},
 		{"name": "delayed", "data": map[string]any{"a": []any{1, "b"}}, "opts": map[string]any{"delay": 60000, "removeOnComplete": map[string]any{"age": 10}}},
 		{"name": "custom", "data": map[string]any{}, "opts": map[string]any{"jobId": "custom-id", "removeOnFail": 5}},
+		{"name": "lowest", "data": map[string]any{}, "opts": map[string]any{"priority": PriorityLimit, "removeOnComplete": true}},
+		{"name": "dedup", "data": map[string]any{"n": 1}, "opts": map[string]any{"deduplication": map[string]any{"id": "evt|order_1"}, "removeOnComplete": true}},
+		{"name": "dedup", "data": map[string]any{"n": 2}, "opts": map[string]any{"deduplication": map[string]any{"id": "evt|order_1"}, "removeOnComplete": true}},
+		{"name": "custom-dedup", "data": map[string]any{}, "opts": map[string]any{"jobId": "evt|order_2", "deduplication": map[string]any{"id": "d2", "ttl": 60000}}},
 	}
-	snapshot := func(prefix string) map[string]any {
-		out := map[string]any{}
-		keys, _ := c.Keys(ctx, prefix+":*").Result()
-		for _, k := range keys {
-			short := strings.TrimPrefix(k, prefix+":")
-			switch c.Type(ctx, k).Val() {
-			case "hash":
-				h := c.HGetAll(ctx, k).Val()
-				delete(h, "timestamp")
-				out[short] = h
-			case "list":
-				out[short] = c.LRange(ctx, k, 0, -1).Val()
-			case "zset":
-				z := c.ZRangeWithScores(ctx, k, 0, -1).Val()
-				var members []string
-				for _, e := range z {
-					members = append(members, e.Member.(string))
-				}
-				out[short] = members
-			case "string":
-				out[short] = c.Get(ctx, k).Val()
-			case "stream":
-				n := c.XLen(ctx, k).Val()
-				out[short] = n
-			}
-		}
-		return out
-	}
+	snapshot := func(prefix string) map[string]any { return snapshotQueue(t, c, prefix) }
 	cleanPrefix(t, c, "node-add")
 	cleanPrefix(t, c, "go-add")
 	nodeRun(t, url, "add", map[string]any{"queue": "q", "prefix": "node-add", "jobs": jobs})
@@ -132,6 +119,57 @@ func TestAddMatchesNode(t *testing.T) {
 	}
 	want, got := snapshot("node-add"), snapshot("go-add")
 	// delayed scores embed the timestamp
+	wb, _ := json.MarshalIndent(want, "", " ")
+	gb, _ := json.MarshalIndent(got, "", " ")
+	if string(wb) != string(gb) {
+		t.Fatalf("redis state differs\n--- node\n%s\n--- go\n%s", wb, gb)
+	}
+}
+
+var timestampRe = regexp.MustCompile(`"(timestamp|prevMillis|delay)":\d+`)
+
+// snapshotQueue reads every key of a queue prefix (hashes without their
+// timestamps, sorted set members, lists, strings, stream lengths).
+func snapshotQueue(t *testing.T, c *redis.Client, prefix string) map[string]any {
+	t.Helper()
+	ctx := context.Background()
+	out := map[string]any{}
+	keys, _ := c.Keys(ctx, prefix+":*").Result()
+	for _, k := range keys {
+		short := strings.TrimPrefix(k, prefix+":")
+		switch c.Type(ctx, k).Val() {
+		case "hash":
+			h := c.HGetAll(ctx, k).Val()
+			delete(h, "timestamp")
+			if _, ok := h["rjk"]; ok {
+				// a scheduler's job delay is nextMillis - now
+				h["delay"] = "0"
+			}
+			for f, v := range h {
+				h[f] = timestampRe.ReplaceAllString(v, `"$1":0`)
+			}
+			out[short] = h
+		case "list":
+			out[short] = c.LRange(ctx, k, 0, -1).Val()
+		case "zset":
+			z := c.ZRangeWithScores(ctx, k, 0, -1).Val()
+			var members []string
+			for _, e := range z {
+				members = append(members, e.Member.(string))
+			}
+			out[short] = members
+		case "string":
+			out[short] = c.Get(ctx, k).Val()
+		case "stream":
+			out[short] = c.XLen(ctx, k).Val()
+		}
+	}
+	return out
+}
+
+func compareSnapshots(t *testing.T, nodePrefix, goPrefix string, c *redis.Client) {
+	t.Helper()
+	want, got := snapshotQueue(t, c, nodePrefix), snapshotQueue(t, c, goPrefix)
 	wb, _ := json.MarshalIndent(want, "", " ")
 	gb, _ := json.MarshalIndent(got, "", " ")
 	if string(wb) != string(gb) {
@@ -214,64 +252,6 @@ func TestGoConsumesNodeJobs(t *testing.T) {
 }
 
 func q(c *redis.Client) *Queue { return newQueueBase("events", c, QueueOptions{Prefix: "interop-b"}) }
-
-// TestRepeatMatchesNode: the repeatable job structures written by Go and
-// Node.js for the same repeat options are identical.
-func TestRepeatMatchesNode(t *testing.T) {
-	c, url := testRedis(t)
-	ctx := context.Background()
-	cleanPrefix(t, c, "rep-node")
-	cleanPrefix(t, c, "rep-go")
-	opts := map[string]any{"repeat": map[string]any{"every": 3600000, "key": "schedule_job-test"},
-		"removeOnComplete": map[string]any{"age": 86400, "count": 1000}, "removeOnFail": map[string]any{"age": 604800, "count": 5000}}
-	data := map[string]any{"jobId": "job-test", "schedulerOptions": map[string]any{"interval": 3600000, "concurrency": "forbid"}}
-	res := nodeRun(t, url, "repeat", map[string]any{"queue": "jobs", "prefix": "rep-node", "name": "schedule", "data": data, "opts": opts})
-	gq := NewQueue(ctx, "jobs", c, QueueOptions{Prefix: "rep-go"})
-	job, err := gq.Add(ctx, "schedule", ObjFromMap(data), ObjFromMap(opts))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if job.ID != res["id"] {
-		t.Fatalf("job id %s != %v", job.ID, res["id"])
-	}
-	nh := c.HGetAll(ctx, "rep-node:jobs:"+job.ID).Val()
-	gh := c.HGetAll(ctx, "rep-go:jobs:"+job.ID).Val()
-	for _, h := range []map[string]string{nh, gh} {
-		delete(h, "timestamp")
-		delete(h, "delay")
-	}
-	nb, _ := json.Marshal(nh)
-	gb, _ := json.Marshal(gh)
-	// opts embeds the "timestamp" of creation too
-	norm := func(s string) string {
-		var m map[string]any
-		_ = json.Unmarshal([]byte(s), &m)
-		if o, ok := m["opts"].(string); ok {
-			var om map[string]any
-			_ = json.Unmarshal([]byte(o), &om)
-			delete(om, "timestamp")
-			delete(om, "delay")
-			b, _ := json.Marshal(om)
-			m["opts"] = string(b)
-		}
-		b, _ := json.Marshal(m)
-		return string(b)
-	}
-	if norm(string(nb)) != norm(string(gb)) {
-		t.Fatalf("repeat job differs\n%s\n%s", nb, gb)
-	}
-	rn, _ := newQueueBase("jobs", c, QueueOptions{Prefix: "rep-node"}).GetRepeatableJobs(ctx)
-	rg, _ := gq.GetRepeatableJobs(ctx)
-	if len(rn) != 1 || len(rg) != 1 || rn[0] != rg[0] {
-		t.Fatalf("repeatable %v %v", rn, rg)
-	}
-	if ok, err := gq.RemoveRepeatableByKey(ctx, "schedule_job-test"); err != nil || !ok {
-		t.Fatalf("remove %v %v", ok, err)
-	}
-	if n := c.ZCard(ctx, "rep-go:jobs:delayed").Val(); n != 0 {
-		t.Fatalf("delayed left %d", n)
-	}
-}
 
 func (j *Job) AttemptsMadeOrZero() string {
 	b, _ := json.Marshal(j.AttemptsMade)

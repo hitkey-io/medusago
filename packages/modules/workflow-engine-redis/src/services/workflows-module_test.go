@@ -230,7 +230,7 @@ func TestStepCompletedAfterRestart(t *testing.T) {
 	if flow, _ := cp["flow"].(map[string]any); flow["state"] != "invoking" || flow["hasAsyncSteps"] != true {
 		t.Fatalf("checkpoint flow %v", raw)
 	}
-	if n := rc.Exists(ctx, "bull:medusa-workflows:step_timeout:redis-test-async:tx-redis-test:_root.redis-test-before.redis-test-wait").Val(); n != 1 {
+	if n := rc.Exists(ctx, "bull:medusa-workflows:step_timeout|redis-test-async|tx-redis-test|_root.redis-test-before.redis-test-wait").Val(); n != 1 {
 		t.Fatalf("step timeout job not scheduled")
 	}
 	// instance a goes away; instance b receives the response
@@ -283,7 +283,7 @@ func TestStepCompletedAfterRestart(t *testing.T) {
 	if rc.Exists(ctx, "dtrx:redis-test-async:tx-redis-test").Val() != 0 {
 		t.Fatalf("checkpoint not removed")
 	}
-	if rc.Exists(ctx, "bull:medusa-workflows:step_timeout:redis-test-async:tx-redis-test:_root.redis-test-before.redis-test-wait").Val() != 0 {
+	if rc.Exists(ctx, "bull:medusa-workflows:step_timeout|redis-test-async|tx-redis-test|_root.redis-test-before.redis-test-wait").Val() != 0 {
 		t.Fatalf("step timeout job not removed")
 	}
 	// a second response: the transaction is finished

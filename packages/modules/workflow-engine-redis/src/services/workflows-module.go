@@ -77,7 +77,14 @@ func NewWorkflowsModuleService(opts modulessdk.ServiceOptions, joinerConfig *joi
 	}
 	ctx := context.Background()
 	connection := ioredis.New(url, redisOptions)
-	workerConnection := ioredis.New(url, redisOptions)
+	// the worker connection never gives up a command (bullmq blocking
+	// commands): { ...redisOptions, maxRetriesPerRequest: null }
+	workerOptions := map[string]any{}
+	for k, v := range redisOptions {
+		workerOptions[k] = v
+	}
+	workerOptions["maxRetriesPerRequest"] = nil
+	workerConnection := ioredis.New(url, workerOptions)
 	publisher := ioredis.New(pubURL, pubOptions)
 	subscriber := ioredis.New(pubURL, pubOptions)
 	// the loader connects the main and worker connections, then the pub/sub
