@@ -62,7 +62,7 @@ func SortRoutes(routes []SortableRoute, orderBy []string) []SortableRoute {
 			switch {
 			case !route.sortHasMethod():
 				bucket = "global"
-			case strings.HasPrefix(segment, "*"):
+			case strings.HasPrefix(segment, "*") || strings.HasPrefix(segment, "{*"):
 				bucket = "wildcard"
 			case strings.HasPrefix(segment, ":"):
 				bucket = "params"

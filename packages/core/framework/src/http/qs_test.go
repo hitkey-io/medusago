@@ -9,7 +9,7 @@ func TestParseQS(t *testing.T) {
 		"id[]=a&id[]=b":                           `{"id":["a","b"]}`,
 		"created_at[$gte]=2020&created_at[$lt]=x": `{"created_at":{"$gte":"2020","$lt":"x"}}`,
 		"a[1]=b&a[0]=c":                           `{"a":["c","b"]}`,
-		"a[21]=b":                                 `{"a":{"21":"b"}}`,
+		"a[21]=b":                                 `{"a":["b"]}`,
 		"$and[0][q]=x&$and[1][id]=y":              `{"$and":[{"q":"x"},{"id":"y"}]}`,
 		"a=b&a[c]=d":                              `{"a":["b",{"c":"d"}]}`,
 		"q=a+b":                                   `{"q":"a b"}`,

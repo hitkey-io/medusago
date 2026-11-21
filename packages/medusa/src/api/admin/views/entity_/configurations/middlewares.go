@@ -11,7 +11,7 @@ func mws(fns ...medusahttp.MiddlewareFunction) []medusahttp.MiddlewareFunction {
 // ViewConfigurationRoutesMiddlewares mirrors viewConfigurationRoutesMiddlewares
 // (ensureViewEntityReadable and requireSuperAdmin are no-ops without RBAC).
 var ViewConfigurationRoutesMiddlewares = []medusahttp.MiddlewareRoute{
-	{Methods: []string{"GET", "POST", "DELETE"}, Matcher: "/admin/views/*/configurations*", Middlewares: mws(EnsureViewConfigurationsEnabled)},
+	{Methods: []string{"GET", "POST", "DELETE"}, Matcher: "/admin/views/{*splat}/configurations{*splat}", Middlewares: mws(EnsureViewConfigurationsEnabled)},
 	{Methods: []string{"GET"}, Matcher: "/admin/views/:entity/configurations", Middlewares: mws(
 		EnsureViewEntityReadable,
 		httputils.ValidateAndTransformQuery(AdminGetViewConfigurationsParams, RetrieveViewConfigurationList),
@@ -53,7 +53,7 @@ var EntitiesRoutesMiddlewares = []medusahttp.MiddlewareRoute{
 
 // ColumnRoutesMiddlewares mirrors columnRoutesMiddlewares.
 var ColumnRoutesMiddlewares = []medusahttp.MiddlewareRoute{
-	{Methods: []string{"GET", "POST"}, Matcher: "/admin/views/*/columns", Middlewares: mws(EnsureViewConfigurationsEnabled)},
+	{Methods: []string{"GET", "POST"}, Matcher: "/admin/views/{*splat}/columns", Middlewares: mws(EnsureViewConfigurationsEnabled)},
 	{Methods: []string{"GET"}, Matcher: "/admin/views/:entity/columns", Middlewares: mws(
 		EnsureViewConfigurationsEnabled,
 		EnsureViewEntityReadable,

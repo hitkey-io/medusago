@@ -35,7 +35,12 @@ type ListConfig struct {
 // MedusaRequest mirrors MedusaRequest / AuthenticatedMedusaRequest.
 type MedusaRequest struct {
 	*nethttp.Request
+	// Params are the named params of the matched layer (req.params).
 	Params map[string]string
+	// WildcardParams are the wildcard params of the matched layer
+	// ("*name" / "{*name}"): Express 5 decodes them into arrays of path
+	// segments.
+	WildcardParams map[string][]string
 	// Query is the parsed query string (qs, extended).
 	Query *dal.Record
 	// Body is the parsed request body: an ordered JSON value, a string

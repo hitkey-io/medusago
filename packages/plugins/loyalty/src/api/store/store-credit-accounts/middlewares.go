@@ -10,7 +10,7 @@ func mw(fns ...medusahttp.MiddlewareFunction) []medusahttp.MiddlewareFunction { 
 
 // Middlewares mirrors storeStoreCreditAccountMiddlewares.
 var Middlewares = []medusahttp.MiddlewareRoute{
-	{Methods: []string{"ALL"}, Matcher: "/store/store-credit-accounts*", Middlewares: mw(
+	{Methods: []string{"ALL"}, Matcher: "/store/store-credit-accounts{*splat}", Middlewares: mw(
 		middlewares.Authenticate([]string{"customer"}, []string{"session", "bearer"}, medusahttp.AuthenticateOptions{}))},
 	{Methods: []string{"GET"}, Matcher: "/store/store-credit-accounts", Middlewares: mw(
 		httputils.ValidateAndTransformQuery(StoreGetStoreCreditAccountsParams, ListStoreCreditAccountsTransformQueryConfig))},

@@ -23,8 +23,8 @@ import (
 	"github.com/hitkey-io/medusago/packages/core/utils/src/common"
 	eventbus "github.com/hitkey-io/medusago/packages/core/utils/src/event-bus"
 	ff "github.com/hitkey-io/medusago/packages/core/utils/src/feature-flags"
-	"github.com/hitkey-io/medusago/packages/core/utils/src/ioredis"
 	utilsmodulessdk "github.com/hitkey-io/medusago/packages/core/utils/src/modules-sdk"
+	noderedis "github.com/hitkey-io/medusago/packages/core/utils/src/node-redis"
 	"github.com/hitkey-io/medusago/packages/medusa/src/api"
 	featureflags "github.com/hitkey-io/medusago/packages/medusa/src/feature-flags"
 	"github.com/hitkey-io/medusago/packages/medusa/src/modules"
@@ -245,9 +245,10 @@ func sessionOptions(cfg config.ProjectConfig) medusahttp.SessionOptions {
 
 // sessionStore mirrors the store selection of the express loader: with
 // sessionOptions.dynamodbOptions, connect-dynamodb; with
-// projectConfig.redisUrl, connect-redis over an ioredis client created with
-// redisOptions and the key prefix `${redisPrefix ?? ""}sess:`; otherwise
-// express-session's MemoryStore. The returned func disconnects the client.
+// projectConfig.redisUrl, connect-redis over a node-redis client created
+// with createClient({ ...redisOptions, url: redisUrl }) and the key prefix
+// `${redisPrefix ?? ""}sess:`; otherwise express-session's MemoryStore. The
+// returned func disconnects the client.
 func sessionStore(cfg config.ProjectConfig) (medusahttp.SessionStore, func(), error) {
 	if cfg.SessionOptions != nil && cfg.SessionOptions.DynamodbOptions != nil {
 		store, err := medusahttp.NewDynamoDBStore(cfg.SessionOptions.DynamodbOptions, nil)
@@ -259,7 +260,10 @@ func sessionStore(cfg config.ProjectConfig) (medusahttp.SessionStore, func(), er
 	if cfg.RedisURL == "" {
 		return medusahttp.NewMemoryStore(), func() {}, nil
 	}
-	client := ioredis.New(cfg.RedisURL, cfg.RedisOptions)
+	client, err := noderedis.New(cfg.RedisURL, cfg.RedisOptions)
+	if err != nil {
+		return nil, nil, err
+	}
 	prefix := cfg.RedisPrefix + "sess:"
 	store := medusahttp.NewRedisStore(medusahttp.RedisStoreOptions{Client: client, Prefix: &prefix})
 	return store, func() { _ = client.Close() }, nil
@@ -457,7 +461,7 @@ func InitializeWithOptions(ctx context.Context, cfg config.ConfigModule, opts Op
 		routes = append(routes, p.Routes...)
 		mws = append(mws, p.Middlewares...)
 	}
-	medusahttp.LoadAPI(app, medusahttp.ApiLoaderOptions{
+	if err := medusahttp.LoadAPI(app, medusahttp.ApiLoaderOptions{
 		Routes:               append(routes, opts.Routes...),
 		Middlewares:          append(mws, opts.Middlewares...),
 		AdminCors:            cfg.ProjectConfig.HTTP.AdminCors,
@@ -472,7 +476,11 @@ func InitializeWithOptions(ctx context.Context, cfg config.ConfigModule, opts Op
 		StorePublishableKey:  middlewares.EnsurePublishableApiKey,
 		StoreLocale:          middlewares.ApplyLocale,
 		IsFeatureEnabled:     flagRouter.IsFeatureEnabled,
-	})
+	}); err != nil {
+		closeStore()
+		pool.Close()
+		return nil, err
+	}
 	app.Handle("GET", "/health", func(req *medusahttp.MedusaRequest, res *medusahttp.MedusaResponse, _ medusahttp.NextFunction) error {
 		res.Status(200).Send("OK")
 		return nil

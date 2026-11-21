@@ -28,9 +28,11 @@ var (
 	}
 	// allowGiftCardRelation mirrors allowGiftCardRelation: the gift card
 	// relation of the store carts and orders routes (matcher
-	// /^\/store\/(carts|orders)(?=\/|$)/; the lookahead is a group here).
+	// /^\/store\/(carts|orders)(?=\/|$)/; Go has no lookahead: the router
+	// only runs a use layer whose match ends at a segment boundary, which
+	// is what the lookahead ensures).
 	allowGiftCardRelation = []medusahttp.MiddlewareRoute{{
-		MatcherRe:   regexp.MustCompile(`^/store/(carts|orders)(/|$)`),
+		MatcherRe:   regexp.MustCompile(`^/store/(carts|orders)`),
 		Middlewares: []medusahttp.MiddlewareFunction{middlewares.AllowFields(storegiftcards.GiftCardRelationAllowedFields)},
 	}}
 	adminGiftCardMiddlewares  = admingiftcards.Middlewares

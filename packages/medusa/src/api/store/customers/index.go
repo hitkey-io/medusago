@@ -76,7 +76,7 @@ var Middlewares = []medusahttp.MiddlewareRoute{
 	{Methods: []string{"POST"}, Matcher: "/store/customers", Middlewares: mw(
 		middlewares.Authenticate([]string{"customer"}, []string{"session", "bearer"}, medusahttp.AuthenticateOptions{AllowUnregistered: true}),
 		body(StoreCreateCustomer), query(StoreGetCustomerParams, RetrieveConfig))},
-	{Methods: []string{"ALL"}, Matcher: "/store/customers/me*", Middlewares: mw(middlewares.Authenticate([]string{"customer"}, []string{"session", "bearer"}, medusahttp.AuthenticateOptions{}))},
+	{Methods: []string{"ALL"}, Matcher: "/store/customers/me{*splat}", Middlewares: mw(middlewares.Authenticate([]string{"customer"}, []string{"session", "bearer"}, medusahttp.AuthenticateOptions{}))},
 	{Methods: []string{"GET"}, Matcher: "/store/customers/me", Middlewares: mw(query(StoreGetCustomerParams, RetrieveConfig))},
 	{Methods: []string{"POST"}, Matcher: "/store/customers/me", Middlewares: mw(body(StoreUpdateCustomer), query(StoreGetCustomerParams, RetrieveConfig))},
 	{Methods: []string{"GET"}, Matcher: "/store/customers/me/addresses", Middlewares: mw(query(StoreGetCustomerAddressesParams, ListAddressesConfig))},

@@ -193,8 +193,37 @@ func wrapMiddleware(h MiddlewareFunction) MiddlewareFunction {
 	}
 }
 
-// LoadAPI mirrors ApiLoader.load.
-func LoadAPI(app *App, o ApiLoaderOptions) {
+// LoadAPI mirrors ApiLoader.load: every route and middleware is registered
+// on the loader's own router, mounted on the app and followed by the error
+// handler (kept on the app: Express skips mounted routers when passing
+// errors on, so errors from middlewares registered before the router reach
+// it too). Matchers go through toExpressPath; a matcher path-to-regexp
+// rejects (Express 4 syntax such as "/:id?") fails the load with its
+// *PathError, like upstream fails at startup.
+func LoadAPI(app *App, o ApiLoaderOptions) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			pe, ok := r.(*PathError)
+			if !ok {
+				panic(r)
+			}
+			err = pe
+		}
+	}()
+	router := NewRouter()
+	app.UseRouter(router)
+	errorHandler := o.ErrorHandler
+	if errorHandler == nil {
+		errorHandler = o.CoreErrorHandler
+	}
+	if errorHandler != nil {
+		app.UseError(errorHandler)
+	}
+	loadAPI(router, o)
+	return nil
+}
+
+func loadAPI(app *Router, o ApiLoaderOptions) {
 	// #assignRestrictedFields
 	app.Use("/", func(req *MedusaRequest, res *MedusaResponse, next NextFunction) error {
 		req.Allowed = []string{}
@@ -325,13 +354,13 @@ func LoadAPI(app *App, o ApiLoaderOptions) {
 		case RouteDescriptor:
 			routesFinder.Add(r)
 			slog.Debug("registering route " + r.Method + " " + r.Matcher)
-			app.Handle(r.Method, r.Matcher, wrapRoute(r.Handler))
+			app.Handle(r.Method, ToExpressPath(r.Matcher), wrapRoute(r.Handler))
 		case MiddlewareDescriptor:
 			if r.Methods == nil {
 				if r.MatcherRe != nil {
 					app.UseRegexp(r.MatcherRe, wrapMiddleware(r.Handler))
 				} else {
-					app.Use(r.Matcher, wrapMiddleware(r.Handler))
+					app.Use(ToExpressPath(r.Matcher), wrapMiddleware(r.Handler))
 				}
 				continue
 			}
@@ -339,16 +368,10 @@ func LoadAPI(app *App, o ApiLoaderOptions) {
 				if r.MatcherRe != nil {
 					app.HandleRegexp(m, r.MatcherRe, wrapMiddleware(r.Handler))
 				} else {
-					app.Handle(m, r.Matcher, wrapMiddleware(r.Handler))
+					app.Handle(m, ToExpressPath(r.Matcher), wrapMiddleware(r.Handler))
 				}
 			}
 		}
-	}
-
-	if o.ErrorHandler != nil {
-		app.UseError(o.ErrorHandler)
-	} else if o.CoreErrorHandler != nil {
-		app.UseError(o.CoreErrorHandler)
 	}
 }
 
