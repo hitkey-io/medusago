@@ -399,6 +399,15 @@ func PrepareShippingMethod(relatedEntityField string, option, orderChange, relat
 		obj.Set("data", dal.NewRecord())
 	}
 	obj.Set("name", g(option, "name"))
+	if input != nil {
+		// description: data.input?.description, metadata: data.input?.metadata
+		// (undefined keys are dropped).
+		for _, k := range []string{"description", "metadata"} {
+			if v, ok := input.Get(k); ok {
+				obj.Set(k, v)
+			}
+		}
+	}
 	obj.Set("version", g(orderChange, "version"))
 	obj.Set("order_id", g(relatedEntity, "order_id"))
 	if relatedEntityField != "" {

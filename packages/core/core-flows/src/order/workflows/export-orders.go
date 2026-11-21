@@ -12,13 +12,15 @@ import (
 type ExportOrdersDTO struct {
 	Select []string
 	Filter *dal.Record
+	// To is the user the feed notification goes to (nil = "").
+	To any
 }
 
 // ExportOrdersWorkflowID mirrors exportOrdersWorkflowId.
 const ExportOrdersWorkflowID = "export-orders"
 
 // ExportedFileNotification is the success notification of an export.
-func ExportedFileNotification(ctx *composer.Execution, title, description, fileID, filename string) error {
+func ExportedFileNotification(ctx *composer.Execution, to any, title, description, fileID, filename string) error {
 	list := false
 	v := dal.NewRecord()
 	v.Set("id", fileID)
@@ -33,7 +35,7 @@ func ExportedFileNotification(ctx *composer.Execution, title, description, fileI
 		}
 	}
 	file := commonsteps.ExportedFile(filename, url, "text/csv")
-	_, err = notificationsteps.SendNotificationsStep.Run(ctx, []*dal.Record{commonsteps.FeedNotification("", commonsteps.ExportFeedData(title, description, file))})
+	_, err = notificationsteps.SendNotificationsStep.Run(ctx, []*dal.Record{commonsteps.FeedNotification(commonsteps.NotificationRecipient(to), commonsteps.ExportFeedData(title, description, file))})
 	return err
 }
 
@@ -46,9 +48,9 @@ var ExportOrdersWorkflow = composer.CreateWorkflow(ExportOrdersWorkflowID,
 		if err != nil {
 			return nil, err
 		}
-		failure := []*dal.Record{commonsteps.FeedNotification("", commonsteps.ExportFeedData("Order export", "Failed to export orders, please try again later.", nil))}
+		failure := []*dal.Record{commonsteps.FeedNotification(commonsteps.NotificationRecipient(in.To), commonsteps.ExportFeedData("Order export", "Failed to export orders, please try again later.", nil))}
 		if _, err := notificationsteps.NotifyOnFailureStep.Run(e, failure); err != nil {
 			return nil, err
 		}
-		return nil, ExportedFileNotification(e, "Order export", "Order export completed successfully!", file.ID, file.Filename)
+		return nil, ExportedFileNotification(e, in.To, "Order export", "Order export completed successfully!", file.ID, file.Filename)
 	})

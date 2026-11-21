@@ -15,7 +15,7 @@ func POST(req *medusahttp.MedusaRequest, res *medusahttp.MedusaResponse) error {
 	body, _ := req.ValidatedBody.(*dal.Record)
 	name, _ := body.Get("originalname")
 	key, _ := body.Get("file_key")
-	result, info, err := workflows.ImportProductsAsChunksWorkflow.RunWithInfo(req.Ctx(), req.Scope, workflows.ImportProductsAsChunksInput{Filename: fmt.Sprint(name), FileKey: fmt.Sprint(key)})
+	result, info, err := workflows.ImportProductsAsChunksWorkflow.RunWithInfo(req.Ctx(), req.Scope, workflows.ImportProductsAsChunksInput{Filename: fmt.Sprint(name), FileKey: fmt.Sprint(key), To: req.AuthString("actor_id")})
 	if err != nil {
 		return err
 	}

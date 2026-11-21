@@ -17,7 +17,7 @@ type syncer interface {
 }
 
 // POST mirrors POST: indexService.sync({ strategy }), answered with
-// res.send(200) ("OK").
+// res.sendStatus(200) ("OK").
 func POST(req *medusahttp.MedusaRequest, res *medusahttp.MedusaResponse) error {
 	warnIndexDeprecation(req)
 	index, _ := req.Scope.Resolve(utilsmodulessdk.INDEX).(syncer)

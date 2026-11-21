@@ -9,7 +9,8 @@ import (
 func mws(fns ...medusahttp.MiddlewareFunction) []medusahttp.MiddlewareFunction { return fns }
 
 // ViewConfigurationRoutesMiddlewares mirrors viewConfigurationRoutesMiddlewares
-// (ensureViewEntityReadable and requireSuperAdmin are no-ops without RBAC).
+// (ensureViewEntityReadable is a no-op without RBAC; the authorizeIfNecessary
+// checks of system defaults are RBAC policies, not ported).
 var ViewConfigurationRoutesMiddlewares = []medusahttp.MiddlewareRoute{
 	{Methods: []string{"GET", "POST", "DELETE"}, Matcher: "/admin/views/{*splat}/configurations{*splat}", Middlewares: mws(EnsureViewConfigurationsEnabled)},
 	{Methods: []string{"GET"}, Matcher: "/admin/views/:entity/configurations", Middlewares: mws(
@@ -20,7 +21,6 @@ var ViewConfigurationRoutesMiddlewares = []medusahttp.MiddlewareRoute{
 		EnsureViewEntityReadable,
 		httputils.ValidateAndTransformQuery(AdminGetViewConfigurationParams, RetrieveViewConfiguration),
 		httputils.ValidateAndTransformBody(httputils.Schema(AdminCreateViewConfiguration)),
-		RequireSuperAdmin,
 	)},
 	{Methods: []string{"GET"}, Matcher: "/admin/views/:entity/configurations/:id", Middlewares: mws(
 		EnsureViewEntityReadable,
@@ -30,7 +30,6 @@ var ViewConfigurationRoutesMiddlewares = []medusahttp.MiddlewareRoute{
 		EnsureViewEntityReadable,
 		httputils.ValidateAndTransformQuery(AdminGetViewConfigurationParams, RetrieveViewConfiguration),
 		httputils.ValidateAndTransformBody(httputils.Schema(AdminUpdateViewConfiguration)),
-		RequireSuperAdmin,
 	)},
 	{Methods: []string{"GET"}, Matcher: "/admin/views/:entity/configurations/active", Middlewares: mws(
 		EnsureViewEntityReadable,
@@ -42,7 +41,6 @@ var ViewConfigurationRoutesMiddlewares = []medusahttp.MiddlewareRoute{
 	)},
 	{Methods: []string{"DELETE"}, Matcher: "/admin/views/:entity/configurations/:id", Middlewares: mws(
 		EnsureViewEntityReadable,
-		RequireSuperAdmin,
 	)},
 }
 

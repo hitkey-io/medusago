@@ -12,13 +12,16 @@ import (
 	"github.com/hitkey-io/medusago/packages/core/workflows-sdk/src/utils/composer"
 )
 
-var updateTaxLinesCartFields = []string{"id", "currency_code", "email", "locale", "region.id", "region.automatic_taxes", "items.id", "items.variant_id", "items.product_id", "items.product_title", "items.product_description", "items.product_subtitle", "items.product_type", "items.product_type_id", "items.product_collection", "items.product_handle", "items.variant_sku", "items.variant_barcode", "items.variant_title", "items.title", "items.quantity", "items.unit_price", "items.is_giftcard", "items.tax_lines.id", "items.tax_lines.description", "items.tax_lines.code", "items.tax_lines.rate", "items.tax_lines.provider_id", "shipping_methods.tax_lines.id", "shipping_methods.tax_lines.description", "shipping_methods.tax_lines.code", "shipping_methods.tax_lines.rate", "shipping_methods.tax_lines.provider_id", "shipping_methods.shipping_option_id", "shipping_methods.amount", "shipping_methods.name", "shipping_methods.id", "customer.id", "customer.email", "customer.metadata", "customer.groups.id", "shipping_address.id", "shipping_address.address_1", "shipping_address.address_2", "shipping_address.city", "shipping_address.postal_code", "shipping_address.country_code", "shipping_address.region_code", "shipping_address.province", "shipping_address.metadata"}
+var updateTaxLinesCartFields = []string{"id", "completed_at", "currency_code", "email", "locale", "region.id", "region.automatic_taxes", "items.id", "items.variant_id", "items.product_id", "items.product_title", "items.product_description", "items.product_subtitle", "items.product_type", "items.product_type_id", "items.product_collection", "items.product_handle", "items.variant_sku", "items.variant_barcode", "items.variant_title", "items.title", "items.quantity", "items.unit_price", "items.is_giftcard", "items.tax_lines.id", "items.tax_lines.description", "items.tax_lines.code", "items.tax_lines.rate", "items.tax_lines.provider_id", "shipping_methods.tax_lines.id", "shipping_methods.tax_lines.description", "shipping_methods.tax_lines.code", "shipping_methods.tax_lines.rate", "shipping_methods.tax_lines.provider_id", "shipping_methods.shipping_option_id", "shipping_methods.amount", "shipping_methods.name", "shipping_methods.id", "customer.id", "customer.email", "customer.metadata", "customer.groups.id", "shipping_address.id", "shipping_address.address_1", "shipping_address.address_2", "shipping_address.city", "shipping_address.postal_code", "shipping_address.country_code", "shipping_address.region_code", "shipping_address.province", "shipping_address.metadata"}
 
 // UpdateTaxLinesInput mirrors UpdateTaxLinesWorkflowInput.
 type UpdateTaxLinesInput struct {
 	CartID              string
 	Cart                *dal.Record
 	ForceTaxCalculation bool
+	// ForceRefreshPaymentCollection refreshes the cart's payment collection
+	// after updating the tax lines (force_refresh_payment_collection).
+	ForceRefreshPaymentCollection bool
 }
 
 func fetchCart(e *composer.Execution, name, id string, fields []string, throwIfNotFound bool) (*dal.Record, error) {
@@ -78,6 +81,12 @@ var UpdateTaxLinesWorkflow = composer.CreateWorkflow("update-tax-lines",
 		}
 		if _, err := steps.SetTaxLinesForItemsStep.Run(e, steps.SetTaxLinesInput{Cart: cart, ItemTaxLines: translated.ItemTaxLines, ShippingTaxLines: translated.ShippingTaxLines}); err != nil {
 			return nil, err
+		}
+		// when("should-refresh-payment-collection")
+		if in.ForceRefreshPaymentCollection {
+			if _, err := RefreshPaymentCollectionForCartWorkflow.RunAsStep(e, RefreshPaymentCollectionInput{CartID: Str(cart, "id")}); err != nil {
+				return nil, err
+			}
 		}
 		return nil, releaseLock(e, Str(cart, "id"))
 	})

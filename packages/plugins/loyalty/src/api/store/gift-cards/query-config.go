@@ -12,7 +12,7 @@ import (
 var GiftCardFields = []string{"id", "status", "code", "value", "currency_code", "expires_at", "note", "updated_at", "created_at"}
 
 // GiftCardScalarFields mirrors giftCardScalarFields.
-var GiftCardScalarFields = append(append([]string{}, GiftCardFields...), "reference", "reference_id", "line_item_id", "metadata")
+var GiftCardScalarFields = append(append([]string{}, GiftCardFields...), "line_item_id", "metadata")
 
 var lineItemScalarFields = []string{
 	"id", "title", "subtitle", "thumbnail", "variant_id", "product_id", "product_title", "product_description",
@@ -36,8 +36,21 @@ var GiftCardAllowedFields = storeutils.BuildAllowedFields(
 	prefixed("line_item", lineItemScalarFields),
 )
 
-// GiftCardRelationAllowedFields mirrors giftCardRelationAllowedFields.
-var GiftCardRelationAllowedFields = prefixed("gift_cards", GiftCardAllowedFields)
+// GiftCardRelationDefaultFields mirrors giftCardRelationDefaultFields.
+var GiftCardRelationDefaultFields = prefixedOnly("gift_cards", GiftCardFields)
+
+// GiftCardRelationAllowedFields mirrors giftCardRelationAllowedFields: no
+// bare "gift_cards" entry, which would let `*gift_cards` select every column
+// (including the purchasing order's id in `reference_id`).
+var GiftCardRelationAllowedFields = prefixedOnly("gift_cards", GiftCardAllowedFields)
+
+func prefixedOnly(relation string, fields []string) []string {
+	out := make([]string, 0, len(fields))
+	for _, f := range fields {
+		out = append(out, relation+"."+f)
+	}
+	return out
+}
 
 // Query configs.
 var (

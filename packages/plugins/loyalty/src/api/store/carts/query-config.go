@@ -8,8 +8,8 @@ import (
 )
 
 // RetrieveTransformQueryConfig mirrors retrieveTransformQueryConfig: the
-// store cart fields with the gift cards.
+// store cart fields with the gift cards (giftCardRelationDefaultFields).
 var RetrieveTransformQueryConfig = httputils.QueryConfig{
-	Defaults: append(append([]string{}, storecarts.DefaultStoreCartFields...), "*gift_cards"),
+	Defaults: append(append([]string{}, storecarts.DefaultStoreCartFields...), giftcards.GiftCardRelationDefaultFields...),
 	Allowed:  append(append([]string{}, storecarts.RetrieveConfig.Allowed...), giftcards.GiftCardRelationAllowedFields...),
 }

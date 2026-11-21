@@ -140,6 +140,27 @@ func (s *PromotionModuleService) RegisterUsage(ctx context.Context, actions []*d
 		for _, p := range existing {
 			byCode[fmt.Sprint(get(p, "code"))] = p
 		}
+		// A code whose promotion exists but is no longer active (inactive,
+		// deleted or outside its campaign dates) can't be used; codes that
+		// match no promotion at all are skipped.
+		var unresolved []any
+		for _, code := range usageCodes(computedActions) {
+			if _, ok := byCode[fmt.Sprint(code)]; !ok {
+				unresolved = append(unresolved, code)
+			}
+		}
+		if len(unresolved) > 0 {
+			uf := dal.NewRecord()
+			uf.Set("code", unresolved)
+			take := 1
+			inactive, err := tx.Internal("Promotion").List(ctx, uf, utilsmodulessdk.FindConfig{Select: []string{"code"}, Take: &take, WithDeleted: true})
+			if err != nil {
+				return err
+			}
+			if len(inactive) > 0 {
+				return common.NewMedusaError(common.MedusaErrorTypes.NOT_ALLOWED, fmt.Sprintf("Promotion %v is not active.", get(inactive[0], "code")))
+			}
+		}
 		codeUsed := map[string]bool{}
 		var promotionOrder []string
 		promotionUsed := map[string]float64{}

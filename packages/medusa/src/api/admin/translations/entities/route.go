@@ -22,19 +22,29 @@ func GET(req *medusahttp.MedusaRequest, res *medusahttp.MedusaResponse) error {
 
 	settingsFilter := dal.NewRecord()
 	settingsFilter.Set("entity_type", typ)
+	settingsFilter.Set("is_active", true)
 	settings, err := q.Graph(req.Ctx(), query.GraphInput{Entity: "translation_settings", Fields: []string{"*"}, Filters: settingsFilter}, joiner.Options{Cache: caching.Enabled()})
 	if err != nil {
 		return err
 	}
-	fields := []string{"id"}
+	var setting *dal.Record
 	if len(settings.Data) > 0 {
-		if s, ok := settings.Data[0].(*dal.Record); ok {
-			f, _ := s.Get("fields")
-			if list, ok := f.([]any); ok {
-				for _, x := range list {
-					fields = append(fields, fmt.Sprint(x))
-				}
-			}
+		setting, _ = settings.Data[0].(*dal.Record)
+	}
+	if setting == nil {
+		// Only entities with active translation settings are listed.
+		empty := dal.NewRecord()
+		empty.Set("data", []any{})
+		empty.Set("count", float64(0))
+		empty.Set("offset", float64(0))
+		empty.Set("limit", float64(0))
+		return res.JSON(empty)
+	}
+	fields := []string{"id"}
+	settingFields, _ := setting.Get("fields")
+	if list, ok := settingFields.([]any); ok {
+		for _, x := range list {
+			fields = append(fields, fmt.Sprint(x))
 		}
 	}
 

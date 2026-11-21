@@ -15,7 +15,7 @@ func POST(req *medusahttp.MedusaRequest, res *medusahttp.MedusaResponse) error {
 	if fields == nil {
 		fields = []string{}
 	}
-	_, info, err := workflows.ExportProductsWorkflow.RunWithInfo(req.Ctx(), req.Scope, steps.ExportProductsDTO{Select: products.RemapKeysForProduct(fields), Filter: req.FilterableFields})
+	_, info, err := workflows.ExportProductsWorkflow.RunWithInfo(req.Ctx(), req.Scope, steps.ExportProductsDTO{Select: products.RemapKeysForProduct(fields), Filter: req.FilterableFields, To: req.AuthString("actor_id")})
 	if err != nil {
 		return err
 	}

@@ -135,3 +135,47 @@ func TestNestedWorkflowCompensatesAsUnit(t *testing.T) {
 		t.Fatalf("got %v", log)
 	}
 }
+
+// A failed runAsStep workflow already reverted itself: the compensation of
+// its "-as-step" step does nothing and the parent ends reverted (#17918).
+func TestFailedNestedWorkflowRevertsParent(t *testing.T) {
+	var log []string
+	step := func(name string, fail bool) *Step[any, any] {
+		return CreateStep(name, func(_ StepExecutionContext, _ any) (StepResponse[any], error) {
+			log = append(log, "run "+name)
+			if fail {
+				return StepResponse[any]{}, errors.New("fail " + name)
+			}
+			return NewStepResponse[any](name), nil
+		}, func(_ StepExecutionContext, c any) error {
+			log = append(log, fmt.Sprint("comp ", c))
+			return nil
+		})
+	}
+	inner := CreateWorkflow("inner-failing", func(e *Execution, _ any) (any, error) {
+		if _, err := step("i1", false).Run(e, nil); err != nil {
+			return nil, err
+		}
+		return step("i2", true).Run(e, nil)
+	})
+	outer := CreateWorkflow("outer-reverted", func(e *Execution, _ any) (any, error) {
+		if _, err := step("o1", false).Run(e, nil); err != nil {
+			return nil, err
+		}
+		if _, err := inner.RunAsStep(e, nil); err != nil {
+			return nil, err
+		}
+		return step("o3", false).Run(e, nil)
+	})
+	_, info, err := outer.RunWithInfo(context.Background(), fakeContainer{}, nil)
+	if err == nil || err.Error() != "fail i2" {
+		t.Fatal(err)
+	}
+	if info.State != TransactionStateReverted {
+		t.Fatalf("state %q", info.State)
+	}
+	want := []string{"run o1", "run i1", "run i2", "comp <nil>", "comp i1", "comp o1"}
+	if !reflect.DeepEqual(log, want) {
+		t.Fatalf("got %v", log)
+	}
+}

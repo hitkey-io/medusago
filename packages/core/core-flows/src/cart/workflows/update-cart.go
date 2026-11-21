@@ -52,6 +52,10 @@ var prepareCartToUpdateStep = composer.CreateStep("prepare-cart-to-update",
 			a := Copy(sa)
 			a.Set("country_code", Get(country, "iso_2"))
 			data.Set("shipping_address", a)
+		} else if countries := Records(Get(d.region, "countries")); sa != nil && !Has(sa, "id") && len(countries) == 1 {
+			a := Copy(sa)
+			a.Set("country_code", Get(countries[0], "iso_2"))
+			data.Set("shipping_address", a)
 		}
 		if regionIsNew {
 			countries := Records(Get(d.region, "countries"))

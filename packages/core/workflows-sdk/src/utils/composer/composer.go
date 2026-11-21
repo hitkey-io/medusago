@@ -42,7 +42,6 @@ import (
 
 	"github.com/oklog/ulid/v2"
 
-	"github.com/hitkey-io/medusago/packages/core/utils/src/common"
 	"github.com/hitkey-io/medusago/packages/core/utils/src/dal"
 	eventbus "github.com/hitkey-io/medusago/packages/core/utils/src/event-bus"
 	utilsmodulessdk "github.com/hitkey-io/medusago/packages/core/utils/src/modules-sdk"
@@ -814,17 +813,14 @@ func (w *Workflow[I, O]) RunAsStepNamed(parent *Execution, name string, input I)
 		parent.mu.Lock()
 		parent.errors = append(parent.errors, err)
 		parent.mu.Unlock()
-		// the failed step is compensated too: its compensation cancels the
-		// nested transaction without a stored one to load, which throws
-		// (the nested transaction already reverted itself)
+		// the failed step is compensated too: the nested transaction already
+		// reverted itself, so its compensation does nothing (no transaction
+		// to cancel; an engine cancel answering NOT_FOUND is ignored) and the
+		// parent ends reverted
 		parent.pushCompensation(compensation{name: name, run: func() error {
 			parent.journal.compensateBegin(rec)
-			var cerr error
-			if !async {
-				cerr = common.NewMedusaError(common.MedusaErrorTypes.NOT_FOUND, fmt.Sprintf("Transaction %s could not be found.", e.journal.nestedTxID))
-			}
-			parent.journal.compensated(rec, cerr, false)
-			return cerr
+			parent.journal.compensated(rec, nil, false)
+			return nil
 		}})
 		return zero, &stepFailed{err: err}
 	}

@@ -135,6 +135,7 @@ var GetLineItemActionsStep = composer.CreateStep("get-line-item-actions-step",
 			u.Set("quantity", totals.NewBN(q))
 			u.Set("variant_id", Get(item, "variant_id"))
 			u.Set("unit_price", Coalesce(Get(item, "unit_price"), Get(existing, "unit_price")))
+			u.Set("is_tax_inclusive", Coalesce(Get(item, "is_tax_inclusive"), Get(existing, "is_tax_inclusive")))
 			u.Set("compare_at_unit_price", Coalesce(Get(item, "compare_at_unit_price"), Get(existing, "compare_at_unit_price")))
 			out.ItemsToUpdate = append(out.ItemsToUpdate, u)
 		}

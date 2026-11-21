@@ -13,7 +13,7 @@ func POST(req *medusahttp.MedusaRequest, res *medusahttp.MedusaResponse) error {
 	if req.File == nil {
 		return common.NewMedusaError(common.MedusaErrorTypes.INVALID_DATA, "No file was uploaded for importing")
 	}
-	result, info, err := workflows.ImportProductsWorkflow.RunWithInfo(req.Ctx(), req.Scope, workflows.ImportProductsInput{Filename: req.File.OriginalName, FileContent: string(req.File.Buffer)})
+	result, info, err := workflows.ImportProductsWorkflow.RunWithInfo(req.Ctx(), req.Scope, workflows.ImportProductsInput{Filename: req.File.OriginalName, FileContent: string(req.File.Buffer), To: req.AuthString("actor_id")})
 	if err != nil {
 		return err
 	}

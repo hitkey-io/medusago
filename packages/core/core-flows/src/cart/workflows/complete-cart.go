@@ -127,6 +127,9 @@ func completeCartCreateOrder(e *composer.Execution, cart *dal.Record, paymentSes
 	if _, err := steps.ValidateShippingStep.Run(e, steps.ValidateShippingStepInput{Cart: cart, ShippingOptions: Records(shippingOptions.Data)}); err != nil {
 		return nil, err
 	}
+	if _, err := steps.ValidateCartTaxCountryStep.Run(e, steps.ValidateCartTaxCountryStepInput{Cart: cart}); err != nil {
+		return nil, err
+	}
 
 	var variantOrder []any
 	variants := map[any]*dal.Record{}

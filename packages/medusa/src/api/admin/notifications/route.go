@@ -8,7 +8,7 @@ import (
 // GET mirrors GET.
 func GET(req *medusahttp.MedusaRequest, res *medusahttp.MedusaResponse) error {
 	r, err := httputils.RefetchEntities(req.Ctx(), req.Scope, httputils.RefetchEntitiesInput{
-		Entity: "notification", IDOrFilter: req.FilterableFields, Fields: req.QueryConfig.Fields, Pagination: req.QueryConfig.Pagination,
+		Entity: "notification", IDOrFilter: ScopeFeedToActor(req, req.FilterableFields), Fields: req.QueryConfig.Fields, Pagination: req.QueryConfig.Pagination,
 	})
 	if err != nil {
 		return err

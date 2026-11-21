@@ -30,14 +30,3 @@ func EnsureViewEntityReadable(req *medusahttp.MedusaRequest, res *medusahttp.Med
 	next(nil)
 	return nil
 }
-
-// SystemDefaultViewConfigurationMessage mirrors
-// SYSTEM_DEFAULT_VIEW_CONFIGURATION_MESSAGE.
-const SystemDefaultViewConfigurationMessage = "Only super admins can manage system default view configurations"
-
-// RequireSuperAdmin mirrors requireSuperAdmin(when, message): a no-op when
-// RBAC is not installed (RBAC is not ported).
-func RequireSuperAdmin(req *medusahttp.MedusaRequest, res *medusahttp.MedusaResponse, next medusahttp.NextFunction) error {
-	next(nil)
-	return nil
-}

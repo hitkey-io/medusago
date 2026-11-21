@@ -58,6 +58,8 @@ var ProcessImportChunksStep = composer.CreateStep("process-import-chunks",
 type ImportProductsAsChunksInput struct {
 	FileKey  string `json:"fileKey"`
 	Filename string `json:"filename"`
+	// To is the user the feed notification goes to (nil = "").
+	To any `json:"to,omitempty"`
 }
 
 // ImportProductsAsChunksWorkflowID mirrors importProductsAsChunksWorkflowId.
@@ -76,14 +78,14 @@ var ImportProductsAsChunksWorkflow = composer.CreateWorkflow(ImportProductsAsChu
 		if _, err := steps.WaitConfirmationProductImportStep.Run(e, nil); err != nil {
 			return steps.ImportSummary{}, err
 		}
-		failure := []*dal.Record{commonsteps.FeedNotification("", commonsteps.ExportFeedData("Product import", fmt.Sprintf("Failed to import products from file %s", in.Filename), nil))}
+		failure := []*dal.Record{commonsteps.FeedNotification(commonsteps.NotificationRecipient(in.To), commonsteps.ExportFeedData("Product import", fmt.Sprintf("Failed to import products from file %s", in.Filename), nil))}
 		if _, err := notificationsteps.NotifyOnFailureStep.Run(e, failure); err != nil {
 			return steps.ImportSummary{}, err
 		}
 		if _, err := ProcessImportChunksStep.Run(e, batch); err != nil {
 			return steps.ImportSummary{}, err
 		}
-		done := []*dal.Record{commonsteps.FeedNotification("", commonsteps.ExportFeedData("Product import", fmt.Sprintf("Product import of file %s completed successfully!", in.Filename), nil))}
+		done := []*dal.Record{commonsteps.FeedNotification(commonsteps.NotificationRecipient(in.To), commonsteps.ExportFeedData("Product import", fmt.Sprintf("Product import of file %s completed successfully!", in.Filename), nil))}
 		if _, err := notificationsteps.SendNotificationsStep.Run(e, done); err != nil {
 			return steps.ImportSummary{}, err
 		}

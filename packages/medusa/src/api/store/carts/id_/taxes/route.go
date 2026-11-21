@@ -9,7 +9,7 @@ import (
 
 // POST mirrors POST /store/carts/:id/taxes.
 func POST(req *medusahttp.MedusaRequest, res *medusahttp.MedusaResponse) error {
-	if _, err := cartworkflows.UpdateTaxLinesWorkflow.Run(req.Ctx(), req.Scope, cartworkflows.UpdateTaxLinesInput{CartID: req.Params["id"], ForceTaxCalculation: true}); err != nil {
+	if _, err := cartworkflows.UpdateTaxLinesWorkflow.Run(req.Ctx(), req.Scope, cartworkflows.UpdateTaxLinesInput{CartID: req.Params["id"], ForceTaxCalculation: true, ForceRefreshPaymentCollection: true}); err != nil {
 		return err
 	}
 	return carts.RespondCart(req, res, req.Params["id"])
