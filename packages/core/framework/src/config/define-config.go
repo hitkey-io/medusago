@@ -90,8 +90,14 @@ type ProjectConfig struct {
 	HTTP        HttpConfig `json:"http" yaml:"http"`
 	// RedisPrefix prefixes the Redis keys (sessions: <prefix>sess:<sid>).
 	RedisPrefix string `json:"redisPrefix" yaml:"redisPrefix"`
-	// RedisOptions are the ioredis options of the session store client
-	// (merged under the redisUrl values like `new Redis(redisUrl, redisOptions)`).
+	// RedisOptions are the node-redis client options of the session store
+	// client (createClient({ ...redisOptions, url: redisUrl }); the URL is
+	// always redisUrl): name, username, password, database, readonly, RESP,
+	// disableClientInfo, socket.{host, port, path, tls, servername,
+	// rejectUnauthorized, ca, cert, key, connectTimeout, keepAlive,
+	// keepAliveInitialDelay, noDelay, family} and commandOptions.timeout
+	// (defineConfig default 60000 ms). The Redis modules keep their own
+	// ioredis options.
 	RedisOptions   map[string]any  `json:"redisOptions" yaml:"redisOptions"`
 	SessionOptions *SessionOptions `json:"sessionOptions" yaml:"sessionOptions"`
 	CookieOptions  *CookieOptions  `json:"cookieOptions" yaml:"cookieOptions"`
@@ -248,6 +254,7 @@ func DefineConfig(input InputConfig) ConfigModule {
 	if pc.HTTP.AuthMethodsPerActor["user"] == nil {
 		pc.HTTP.AuthMethodsPerActor["user"] = []string{"emailpass"}
 	}
+	pc.RedisOptions = normalizeRedisOptions(pc.RedisOptions)
 
 	modules := defaultModules(input.FeatureFlags)
 	for _, um := range input.Modules {
@@ -386,6 +393,32 @@ func defaultModules(featureFlags map[string]any) []ModuleConfig {
 			ID:      "local",
 		}),
 	}
+}
+
+// normalizeRedisOptions mirrors the redisOptions of normalizeProjectConfig:
+// the user options with socket (whose reconnectStrategy, a function, is the
+// go-redis retry backoff of the client) and commandOptions.timeout 60000 ms
+// unless set.
+func normalizeRedisOptions(in map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range in {
+		out[k] = v
+	}
+	socket := map[string]any{}
+	if s, ok := in["socket"].(map[string]any); ok {
+		for k, v := range s {
+			socket[k] = v
+		}
+	}
+	out["socket"] = socket
+	commandOptions := map[string]any{"timeout": float64(60 * 1000)}
+	if c, ok := in["commandOptions"].(map[string]any); ok {
+		for k, v := range c {
+			commandOptions[k] = v
+		}
+	}
+	out["commandOptions"] = commandOptions
+	return out
 }
 
 // DefaultStoreRestrictedFields mirrors DEFAULT_STORE_RESTRICTED_FIELDS.

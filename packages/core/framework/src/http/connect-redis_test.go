@@ -7,11 +7,11 @@ import (
 	"time"
 
 	"github.com/hitkey-io/medusago/packages/core/utils/src/dal"
-	"github.com/hitkey-io/medusago/packages/core/utils/src/ioredis"
+	noderedis "github.com/hitkey-io/medusago/packages/core/utils/src/node-redis"
 )
 
 // upstreamSession is a value written by upstream (express-session 1.19 +
-// connect-redis 5.2) after POST /auth/session with the default options.
+// connect-redis) after POST /auth/session with the default options.
 const upstreamSession = `{"cookie":{"originalMaxAge":36000000,"expires":"2026-11-11T01:25:00.231Z","secure":false,"httpOnly":true,"path":"/","sameSite":false},"auth_context":{"actor_id":"user_01M70Y01SPRY6AWYTJKZK9YEES","actor_type":"user","auth_identity_id":"authid_01M70Y01VANH9W8XESKQM685FJ","auth_provider":"emailpass","mfa_enabled":false,"mfa_challenge_completed_at":null,"app_metadata":{"user_id":"user_01M70Y01SPRY6AWYTJKZK9YEES"},"user_metadata":{},"iat":1794324300,"exp":1794410700}}`
 
 func defaultSessionOptions() *SessionOptions {
@@ -95,7 +95,11 @@ func TestSessionCookieTouchAndSerializeOptions(t *testing.T) {
 }
 
 func TestRedisStoreTTL(t *testing.T) {
-	s := NewRedisStore(RedisStoreOptions{Client: ioredis.New("redis://localhost:1", nil)})
+	client, err := noderedis.New("redis://localhost:1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewRedisStore(RedisStoreOptions{Client: client})
 	if s.prefix != "sess:" || s.ttl != 86400 {
 		t.Fatalf("defaults: %q %d", s.prefix, s.ttl)
 	}
@@ -123,11 +127,15 @@ func TestRedisStoreCommands(t *testing.T) {
 		t.Skip("MEDUSA_TEST_REDIS_URL not set")
 	}
 	ctx := context.Background()
-	client := ioredis.New(url, map[string]any{"keyPrefix": "kp:"})
+	// node-redis has no key prefix: the keys are <prefix><sid>
+	client, err := noderedis.New(url, map[string]any{"commandOptions": map[string]any{"timeout": 60000.0}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer client.Close()
 	prefix := "medusa:sess:"
 	s := NewRedisStore(RedisStoreOptions{Client: client, Prefix: &prefix})
-	key := "kp:medusa:sess:sid"
+	key := "medusa:sess:sid"
 	client.Del(ctx, key)
 
 	if _, ok, err := s.Get("sid"); ok || err != nil {
@@ -156,6 +164,21 @@ func TestRedisStoreCommands(t *testing.T) {
 	}
 	if n := client.Exists(ctx, key).Val(); n != 0 {
 		t.Fatal("expired session must be deleted")
+	}
+	// disableTTL stores without expiry, but an expired cookie still
+	// destroys the session (connect-redis 11)
+	noTTL := NewRedisStore(RedisStoreOptions{Client: client, Prefix: &prefix, DisableTTL: true})
+	if err := noTTL.Set("sid", []byte(upstreamSession), exp); err != nil {
+		t.Fatal(err)
+	}
+	if ttl := client.TTL(ctx, key).Val(); ttl != -1 {
+		t.Fatalf("ttl with disableTTL: %v", ttl)
+	}
+	if err := noTTL.Set("sid", []byte(upstreamSession), time.Now().Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if n := client.Exists(ctx, key).Val(); n != 0 {
+		t.Fatal("disableTTL: expired session must be deleted")
 	}
 	_ = s.Set("sid", []byte(upstreamSession), exp)
 	if err := s.Destroy("sid"); err != nil {

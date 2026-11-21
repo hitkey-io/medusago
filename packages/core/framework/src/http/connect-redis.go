@@ -1,25 +1,24 @@
 package http
 
 import (
-	"context"
 	"errors"
 	"math"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/hitkey-io/medusago/packages/core/utils/src/ioredis"
+	noderedis "github.com/hitkey-io/medusago/packages/core/utils/src/node-redis"
 )
 
-// This file reproduces connect-redis 5.2 (the express-session store the
-// express loader uses when projectConfig.redisUrl is set). Keys are
-// <ioredis keyPrefix><prefix><sid>, values are JSON.stringify(session) and
-// the expiry is set with SET ... EX / EXPIRE, so Node and Go servers can
-// share the same Redis sessions.
+// This file reproduces connect-redis 11 (the express-session store the
+// express loader uses when projectConfig.redisUrl is set, over a node-redis
+// client). Keys are <prefix><sid> (node-redis has no key prefix), values are
+// JSON.stringify(session) and the expiry is set with SET ... EX / EXPIRE, so
+// Node and Go servers can share the same Redis sessions.
 
 // RedisStoreOptions mirrors the connect-redis constructor options.
 type RedisStoreOptions struct {
-	Client *ioredis.Client
+	Client *noderedis.Client
 	// Prefix of the keys; nil means the connect-redis default "sess:".
 	Prefix *string
 	// Ttl in seconds, used when the session cookie has no expiry
@@ -31,7 +30,7 @@ type RedisStoreOptions struct {
 
 // RedisStore mirrors connect-redis RedisStore.
 type RedisStore struct {
-	client       *ioredis.Client
+	client       *noderedis.Client
 	prefix       string
 	ttl          int
 	disableTTL   bool
@@ -40,9 +39,6 @@ type RedisStore struct {
 
 // NewRedisStore mirrors `new RedisStore(options)`.
 func NewRedisStore(o RedisStoreOptions) *RedisStore {
-	if o.Client == nil {
-		panic("A client must be directly provided to the RedisStore")
-	}
 	s := &RedisStore{client: o.Client, prefix: "sess:", ttl: 86400, disableTTL: o.DisableTTL, disableTouch: o.DisableTouch}
 	if o.Prefix != nil {
 		s.prefix = *o.Prefix
@@ -53,12 +49,13 @@ func NewRedisStore(o RedisStoreOptions) *RedisStore {
 	return s
 }
 
-// key is the Redis key of a session, including the ioredis keyPrefix.
-func (s *RedisStore) key(sid string) string { return s.client.KeyPrefix + s.prefix + sid }
+func (s *RedisStore) key(sid string) string { return s.prefix + sid }
 
-// Get mirrors RedisStore.get.
+// Get mirrors RedisStore.get: no data (or an empty string) is no session.
 func (s *RedisStore) Get(sid string) ([]byte, bool, error) {
-	data, err := s.client.Get(context.Background(), s.key(sid)).Bytes()
+	ctx, cancel := s.client.Context()
+	defer cancel()
+	data, err := s.client.Get(ctx, s.key(sid)).Bytes()
 	if errors.Is(err, redis.Nil) {
 		return nil, false, nil
 	}
@@ -71,19 +68,20 @@ func (s *RedisStore) Get(sid string) ([]byte, bool, error) {
 	return data, true, nil
 }
 
-// Set mirrors RedisStore.set: SET key value EX ttl, or DEL when the
-// session already expired.
+// Set mirrors RedisStore.set: SET key value EX ttl (no expiry with
+// disableTTL) while the ttl is positive, else the session is destroyed.
 func (s *RedisStore) Set(sid string, data []byte, expires time.Time) error {
-	ttl := 1
+	ttl := s.getTTL(expires)
+	if ttl <= 0 {
+		return s.Destroy(sid)
+	}
+	ctx, cancel := s.client.Context()
+	defer cancel()
 	args := []any{"set", s.key(sid), string(data)}
 	if !s.disableTTL {
-		ttl = s.getTTL(expires)
 		args = append(args, "EX", ttl)
 	}
-	if ttl > 0 {
-		return s.client.Do(context.Background(), args...).Err()
-	}
-	return s.Destroy(sid)
+	return s.client.Do(ctx, args...).Err()
 }
 
 // Touch mirrors RedisStore.touch: EXPIRE key ttl.
@@ -91,15 +89,19 @@ func (s *RedisStore) Touch(sid string, _ []byte, expires time.Time) error {
 	if s.disableTouch || s.disableTTL {
 		return nil
 	}
-	return s.client.Do(context.Background(), "expire", s.key(sid), s.getTTL(expires)).Err()
+	ctx, cancel := s.client.Context()
+	defer cancel()
+	return s.client.Do(ctx, "expire", s.key(sid), s.getTTL(expires)).Err()
 }
 
 // Destroy mirrors RedisStore.destroy.
 func (s *RedisStore) Destroy(sid string) error {
-	return s.client.Del(context.Background(), s.key(sid)).Err()
+	ctx, cancel := s.client.Context()
+	defer cancel()
+	return s.client.Del(ctx, s.key(sid)).Err()
 }
 
-// getTTL mirrors RedisStore._getTTL: seconds until cookie.expires rounded
+// getTTL mirrors RedisStore.getTTL: seconds until cookie.expires rounded
 // up, or the store ttl for sessions without an expiry.
 func (s *RedisStore) getTTL(expires time.Time) int {
 	if expires.IsZero() {
