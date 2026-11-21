@@ -1,9 +1,10 @@
 // Package http mirrors @medusajs/framework/src/http.
 //
-// Upstream runs on Express 4. This file reproduces the parts of Express the
-// API relies on: an ordered stack of middlewares and routes, path matching
-// (path-to-regexp 0.1, case insensitive, optional trailing slash), next(err)
-// error routing, the automatic OPTIONS response and the final 404 handler.
+// Upstream runs on Express 5. This file reproduces the parts of Express the
+// API relies on: the router (router 2: an ordered stack of middlewares and
+// routes, path-to-regexp 8 matching, case insensitive with an optional
+// trailing slash, next(err) error routing, the automatic OPTIONS response,
+// mounted routers) and the final handler (finalhandler 2: the 404 page).
 package http
 
 import (
@@ -12,8 +13,9 @@ import (
 	"fmt"
 	"html"
 	nethttp "net/http"
-	"net/url"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -31,19 +33,281 @@ type RouteHandler func(req *MedusaRequest, res *MedusaResponse) error
 // ErrorHandlerFunction is an Express error middleware.
 type ErrorHandlerFunction func(err error, req *MedusaRequest, res *MedusaResponse, next NextFunction)
 
+// layer mirrors the router's Layer: a use layer (method empty) or a route
+// with a single handler (app[method](path, fn) creates one route per call).
 type layer struct {
-	// method is empty for app.use layers.
-	method       string
-	re           *regexp.Regexp
-	keys         []string
+	// method is "" for use layers, "ALL" for app.all routes.
+	method string
+	// slash is the fast path of use("/"): every path matches.
+	slash   bool
+	matcher func(path string) (*pathMatch, error)
+
 	handler      MiddlewareFunction
 	errorHandler ErrorHandlerFunction
-	all          bool
+	router       *Router
 }
 
-// App is the Express application.
-type App struct {
+func (l *layer) isRoute() bool { return l.method != "" }
+
+// match mirrors Layer.match.
+func (l *layer) match(path string) (*pathMatch, error) {
+	if l.slash {
+		return &pathMatch{params: map[string]string{}}, nil
+	}
+	return l.matcher(path)
+}
+
+// handlesMethod mirrors Route._handlesMethod (HEAD falls back to GET).
+func (l *layer) handlesMethod(method string) bool {
+	if l.method == "ALL" {
+		return true
+	}
+	if method == "HEAD" && l.method != "HEAD" {
+		method = "GET"
+	}
+	return l.method == method
+}
+
+// routeMethods mirrors Route._methods(): the automatic HEAD of GET routes.
+func (l *layer) routeMethods() []string {
+	switch l.method {
+	case "ALL":
+		return nil
+	case "GET":
+		return []string{"GET", "HEAD"}
+	}
+	return []string{l.method}
+}
+
+// Router mirrors the router package (2.x): app.router and express.Router().
+// Paths are case insensitive and not strict (the router defaults).
+type Router struct {
 	stack []*layer
+}
+
+// NewRouter mirrors Router().
+func NewRouter() *Router { return &Router{} }
+
+// loosen mirrors the router's loosen: trailing slashes are ignored.
+func loosen(path string) string {
+	if path == "/" {
+		return path
+	}
+	return strings.TrimRight(path, "/")
+}
+
+func stringMatcher(path string, end bool) func(string) (*pathMatch, error) {
+	m, err := newPathMatcher(loosen(path), p2rOptions{End: end, Trailing: true})
+	if err != nil {
+		// path-to-regexp throws when the layer is created
+		panic(err)
+	}
+	return m.match
+}
+
+// regexpMatcher mirrors the router's matcher for a RegExp: the groups are
+// the params, keyed by name or by their index.
+func regexpMatcher(re *regexp.Regexp) func(string) (*pathMatch, error) {
+	names := re.SubexpNames()
+	return func(path string) (*pathMatch, error) {
+		m := re.FindStringSubmatchIndex(path)
+		if m == nil {
+			return nil, nil
+		}
+		res := &pathMatch{path: path[m[0]:m[1]], params: map[string]string{}}
+		index := 0
+		for i := 1; i < len(names); i++ {
+			key := names[i]
+			if key == "" {
+				key = strconv.Itoa(index)
+				index++
+			}
+			if m[2*i] < 0 {
+				continue
+			}
+			v, err := decodeParam(path[m[2*i]:m[2*i+1]])
+			if err != nil {
+				return nil, err
+			}
+			res.setParam(key, v)
+		}
+		return res, nil
+	}
+}
+
+// Use mirrors router.use(path, ...fns): prefix match. An invalid path
+// panics with the *PathError path-to-regexp throws.
+func (rt *Router) Use(path string, fns ...MiddlewareFunction) {
+	for _, fn := range fns {
+		l := &layer{handler: fn}
+		if path == "/" {
+			l.slash = true
+		} else {
+			l.matcher = stringMatcher(path, false)
+		}
+		rt.stack = append(rt.stack, l)
+	}
+}
+
+// UseRegexp mirrors router.use(regexp, fn).
+func (rt *Router) UseRegexp(re *regexp.Regexp, fns ...MiddlewareFunction) {
+	for _, fn := range fns {
+		rt.stack = append(rt.stack, &layer{handler: fn, matcher: regexpMatcher(re)})
+	}
+}
+
+// UseRouter mirrors router.use(router): a mounted router at "/".
+func (rt *Router) UseRouter(r *Router) {
+	rt.stack = append(rt.stack, &layer{router: r, slash: true})
+}
+
+// UseError registers an error middleware (a four-argument function).
+func (rt *Router) UseError(fn ErrorHandlerFunction) {
+	rt.stack = append(rt.stack, &layer{errorHandler: fn, slash: true})
+}
+
+// Handle mirrors router[method](path, ...fns): one route per handler, exact
+// match. method "ALL" mirrors router.all.
+func (rt *Router) Handle(method, path string, fns ...MiddlewareFunction) {
+	matcher := stringMatcher(path, true)
+	for _, fn := range fns {
+		rt.stack = append(rt.stack, &layer{method: strings.ToUpper(method), matcher: matcher, handler: fn})
+	}
+}
+
+// HandleRegexp mirrors router[method](regexp, fn).
+func (rt *Router) HandleRegexp(method string, re *regexp.Regexp, fns ...MiddlewareFunction) {
+	for _, fn := range fns {
+		rt.stack = append(rt.stack, &layer{method: strings.ToUpper(method), matcher: regexpMatcher(re), handler: fn})
+	}
+}
+
+// handle mirrors Router.prototype.handle. Mounted routers are only mounted at
+// "/", so the path is never trimmed.
+func (rt *Router) handle(req *MedusaRequest, res *MedusaResponse, path string, done NextFunction) {
+	idx := 0
+	var methods []string
+	if req.Method == "OPTIONS" {
+		methods = []string{}
+		inner := done
+		done = func(err error) {
+			if err != nil || len(methods) == 0 {
+				inner(err)
+				return
+			}
+			sendOptionsResponse(res, methods)
+		}
+	}
+	var next NextFunction
+	next = func(err error) {
+		layerError := err
+		if res.finished {
+			return
+		}
+		var l *layer
+		var match *pathMatch
+		for match == nil && idx < len(rt.stack) {
+			l = rt.stack[idx]
+			idx++
+			m, merr := l.match(path)
+			if merr != nil {
+				if layerError == nil {
+					layerError = merr
+				}
+				m = nil
+			}
+			if m == nil {
+				continue
+			}
+			match = m
+			if !l.isRoute() {
+				continue
+			}
+			if layerError != nil {
+				match = nil
+				continue
+			}
+			hasMethod := l.handlesMethod(req.Method)
+			if !hasMethod && req.Method == "OPTIONS" {
+				methods = append(methods, l.routeMethods()...)
+			}
+			if !hasMethod && req.Method != "HEAD" {
+				match = nil
+			}
+		}
+		if match == nil {
+			done(layerError)
+			return
+		}
+		req.Params = match.params
+		req.WildcardParams = match.wildcards
+		if l.isRoute() {
+			// Route.dispatch: a route that does not handle the method (a HEAD
+			// request on a non GET route) passes on
+			if !l.handlesMethod(req.Method) {
+				next(nil)
+				return
+			}
+			if herr := l.handler(req, res, next); herr != nil {
+				next(herr)
+			}
+			return
+		}
+		// trimPrefix: the match must end at a segment boundary
+		if match.path != "" && len(match.path) < len(path) && path[len(match.path)] != '/' {
+			next(layerError)
+			return
+		}
+		switch {
+		case l.router != nil:
+			if layerError != nil {
+				// not an error handler
+				next(layerError)
+				return
+			}
+			l.router.handle(req, res, path, next)
+		case l.errorHandler != nil:
+			if layerError == nil {
+				next(nil)
+				return
+			}
+			l.errorHandler(layerError, req, res, next)
+		default:
+			if layerError != nil {
+				next(layerError)
+				return
+			}
+			if herr := l.handler(req, res, next); herr != nil {
+				next(herr)
+			}
+		}
+	}
+	next(nil)
+}
+
+// sendOptionsResponse mirrors the router's automatic OPTIONS response.
+func sendOptionsResponse(res *MedusaResponse, methods []string) {
+	seen := map[string]bool{}
+	var unique []string
+	for _, m := range methods {
+		if !seen[m] {
+			seen[m] = true
+			unique = append(unique, m)
+		}
+	}
+	sort.Strings(unique)
+	allow := strings.Join(unique, ", ")
+	h := res.Header()
+	h.Set("Allow", allow)
+	h.Set("Content-Length", strconv.Itoa(len(allow)))
+	h.Set("Content-Type", "text/plain")
+	h.Set("X-Content-Type-Options", "nosniff")
+	res.writeRaw(res.status, []byte(allow))
+}
+
+// App is the Express application: app.router plus the settings.
+type App struct {
+	*Router
 	// Settings
 	XPoweredBy bool
 	// NewRequest builds the request object (scope, etc.).
@@ -52,138 +316,10 @@ type App struct {
 
 // NewApp creates an application with Express defaults.
 func NewApp() *App {
-	return &App{XPoweredBy: true}
+	return &App{Router: NewRouter(), XPoweredBy: true}
 }
 
-// Use mirrors app.use(path, ...fns): prefix match.
-func (a *App) Use(path string, fns ...MiddlewareFunction) {
-	for _, fn := range fns {
-		l := &layer{handler: fn}
-		if path == "" || path == "/" {
-			l.all = true
-		} else {
-			l.re, l.keys = compilePath(path, false)
-		}
-		a.stack = append(a.stack, l)
-	}
-}
-
-// UseRegexp mirrors app.use(regexp, fn).
-func (a *App) UseRegexp(re *regexp.Regexp, fns ...MiddlewareFunction) {
-	for _, fn := range fns {
-		a.stack = append(a.stack, &layer{handler: fn, re: re})
-	}
-}
-
-// UseError registers an error middleware.
-func (a *App) UseError(fn ErrorHandlerFunction) {
-	a.stack = append(a.stack, &layer{errorHandler: fn, all: true})
-}
-
-// Handle mirrors app[method](path, ...fns): exact match.
-func (a *App) Handle(method, path string, fns ...MiddlewareFunction) {
-	re, keys := compilePath(path, true)
-	for _, fn := range fns {
-		a.stack = append(a.stack, &layer{method: strings.ToUpper(method), re: re, keys: keys, handler: fn})
-	}
-}
-
-// HandleRegexp mirrors app[method](regexp, fn).
-func (a *App) HandleRegexp(method string, re *regexp.Regexp, fns ...MiddlewareFunction) {
-	for _, fn := range fns {
-		a.stack = append(a.stack, &layer{method: strings.ToUpper(method), re: re, handler: fn})
-	}
-}
-
-var (
-	escapeRe   = regexp.MustCompile(`([/.])`)
-	paramRe    = regexp.MustCompile(`(\\/)?(\\\.)?:(\w+)(\(.*?\))?(\*)?(\?)?`)
-	wildcardRe = regexp.MustCompile(`\*`)
-)
-
-// compilePath mirrors path-to-regexp 0.1.x (strict false, sensitive false).
-func compilePath(path string, end bool) (*regexp.Regexp, []string) {
-	var keys []string
-	trailing := "/?"
-	if strings.HasSuffix(path, "/") {
-		trailing = "?"
-	}
-	p := path + trailing
-	p = strings.ReplaceAll(p, "/(", "/(?:")
-	p = escapeRe.ReplaceAllString(p, `\$1`)
-	// Placeholders protect the generated groups from the wildcard pass.
-	const starMark = "\x00STAR\x00"
-	p = paramRe.ReplaceAllStringFunc(p, func(m string) string {
-		sm := paramRe.FindStringSubmatch(m)
-		slash, format, key, capture, star, optional := sm[1], sm[2], sm[3], sm[4], sm[5], sm[6]
-		if capture == "" {
-			capture = `([^\/` + format + `]+?)`
-		}
-		keys = append(keys, key)
-		res := ""
-		if optional == "" {
-			res += slash
-		}
-		res += "(?:" + format
-		if optional != "" {
-			res += slash
-		}
-		res += capture
-		if star != "" {
-			res += `((?:[\/` + format + `].+?)?)`
-		}
-		res += ")" + optional
-		return strings.ReplaceAll(res, "*", starMark)
-	})
-	p = wildcardRe.ReplaceAllStringFunc(p, func(string) string {
-		keys = append(keys, fmt.Sprint(len(keys)))
-		return "(.*)"
-	})
-	p = strings.ReplaceAll(p, starMark, "*")
-	if end {
-		p += "$"
-	} else if !strings.HasSuffix(p, "/") {
-		p += `(?=\/|$)`
-	}
-	return regexp.MustCompile("(?i)^" + lookaheadFree(p)), keys
-}
-
-// lookaheadFree rewrites the (?=\/|$) lookahead (unsupported by RE2) into
-// an equivalent alternative that does not consume the separator: the match
-// only needs to tell whether the prefix ends at a segment boundary.
-func lookaheadFree(p string) string {
-	if strings.HasSuffix(p, `(?=\/|$)`) {
-		return strings.TrimSuffix(p, `(?=\/|$)`) + `(?:$|(?:/))`
-	}
-	return p
-}
-
-func (l *layer) match(path string) (map[string]string, bool) {
-	if l.all {
-		return map[string]string{}, true
-	}
-	m := l.re.FindStringSubmatch(path)
-	if m == nil {
-		return nil, false
-	}
-	params := map[string]string{}
-	for i, k := range l.keys {
-		if i+1 >= len(m) {
-			break
-		}
-		v := m[i+1]
-		if v == "" {
-			continue
-		}
-		if dv, err := url.PathUnescape(v); err == nil {
-			v = dv
-		}
-		params[k] = v
-	}
-	return params, true
-}
-
-// ServeHTTP mirrors the Express router dispatch.
+// ServeHTTP mirrors app.handle: the router, then finalhandler.
 func (a *App) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Request) {
 	var req *MedusaRequest
 	if a.NewRequest != nil {
@@ -195,61 +331,8 @@ func (a *App) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Request) {
 	if a.XPoweredBy {
 		w.Header().Set("X-Powered-By", "Express")
 	}
-
-	path := r.URL.EscapedPath()
-	method := r.Method
-	var options []string
-	addOption := func(m string) {
-		for _, o := range options {
-			if o == m {
-				return
-			}
-		}
-		options = append(options, m)
-	}
-
-	idx := 0
-	var next NextFunction
-	next = func(err error) {
-		for idx < len(a.stack) {
-			l := a.stack[idx]
-			idx++
-			if res.finished {
-				return
-			}
-			if err != nil {
-				if l.errorHandler == nil {
-					continue
-				}
-				if _, ok := l.match(path); !ok {
-					continue
-				}
-				l.errorHandler(err, req, res, next)
-				return
-			}
-			if l.errorHandler != nil {
-				continue
-			}
-			params, ok := l.match(path)
-			if !ok {
-				continue
-			}
-			if l.method != "" {
-				handles := l.method == method || l.method == "ALL" || (method == "HEAD" && l.method == "GET")
-				if !handles {
-					if method == "OPTIONS" {
-						addOption(l.method)
-						if l.method == "GET" {
-							addOption("HEAD")
-						}
-					}
-					continue
-				}
-			}
-			req.Params = params
-			if herr := l.handler(req, res, next); herr != nil {
-				next(herr)
-			}
+	a.Router.handle(req, res, r.URL.EscapedPath(), func(err error) {
+		if err == nil && res.headerSent {
 			return
 		}
 		if res.finished {
@@ -259,42 +342,65 @@ func (a *App) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Request) {
 			finalError(res, err)
 			return
 		}
-		if method == "OPTIONS" && len(options) > 0 {
-			res.SetHeader("Allow", strings.Join(options, ","))
-			res.Send(strings.Join(options, ","))
-			return
-		}
 		finalNotFound(req, res)
-	}
-	next(nil)
+	})
 }
 
 // finalNotFound mirrors finalhandler's 404 page.
 func finalNotFound(req *MedusaRequest, res *MedusaResponse) {
 	msg := "Cannot " + req.Method + " " + encodeURL(req.URL.EscapedPath())
-	body := "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>" +
-		html.EscapeString(msg) + "</pre>\n</body>\n</html>\n"
-	h := res.Header()
-	for k := range h {
-		// finalhandler keeps the headers set before it (X-Powered-By, the
-		// security headers of applySecurityHeaders).
-		if k != "X-Powered-By" && k != "X-Frame-Options" {
-			h.Del(k)
+	finalSend(res, 404, nil, msg)
+}
+
+// finalError mirrors finalhandler for an error: the status of the error
+// (status or statusCode between 400 and 599) or of the response, and the
+// status message (NODE_ENV production; the stack otherwise, which a Go
+// error does not have).
+func finalError(res *MedusaResponse, err error) {
+	status := 0
+	if se, ok := err.(interface{ HTTPStatus() int }); ok {
+		if s := se.HTTPStatus(); s >= 400 && s < 600 {
+			status = s
 		}
+	}
+	if status == 0 {
+		status = res.status
+		if status < 400 || status > 599 {
+			status = 500
+		}
+	}
+	finalSend(res, status, nil, nethttp.StatusText(status))
+}
+
+// finalSend mirrors finalhandler's send.
+func finalSend(res *MedusaResponse, status int, headers map[string]string, message string) {
+	body := createHTMLDocument(message)
+	h := res.Header()
+	h.Del("Content-Encoding")
+	h.Del("Content-Language")
+	h.Del("Content-Range")
+	for k, v := range headers {
+		h.Set(k, v)
 	}
 	h.Set("Content-Security-Policy", "default-src 'none'")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	res.writeRaw(404, []byte(body))
+	h.Set("Content-Length", strconv.Itoa(len(body)))
+	res.writeRaw(status, []byte(body))
 }
 
-func finalError(res *MedusaResponse, err error) {
-	h := res.Header()
-	h.Set("Content-Security-Policy", "default-src 'none'")
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Type", "text/html; charset=utf-8")
-	body := "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>Internal Server Error</pre>\n</body>\n</html>\n"
-	res.writeRaw(500, []byte(body))
+// createHTMLDocument mirrors finalhandler's createHtmlDocument.
+func createHTMLDocument(message string) string {
+	body := escapeHTML(message)
+	body = strings.ReplaceAll(body, "\n", "<br>")
+	body = strings.ReplaceAll(body, "  ", " &nbsp;")
+	return "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>" +
+		body + "</pre>\n</body>\n</html>\n"
+}
+
+// escapeHTML mirrors escape-html (&, <, >, " and ').
+func escapeHTML(s string) string {
+	return strings.ReplaceAll(html.EscapeString(s), "&#34;", "&quot;")
 }
 
 // encodeURL mirrors the encodeurl package: already-encoded sequences are

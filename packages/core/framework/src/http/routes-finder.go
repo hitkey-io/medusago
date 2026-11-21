@@ -2,7 +2,6 @@ package http
 
 import (
 	"regexp"
-	"strings"
 	"sync"
 )
 
@@ -15,11 +14,11 @@ type FindableRoute interface {
 
 type finderEntry struct {
 	route FindableRoute
-	re    *regexp.Regexp
+	re    interface{ MatchString(string) bool }
 }
 
 // RoutesFinder mirrors RoutesFinder: the first added entry whose methods
-// include the method and whose matcher (path-to-regexp 8) matches the path.
+// include the method and whose matcher (path-to-regexp 9) matches the path.
 type RoutesFinder[T FindableRoute] struct {
 	mu      sync.Mutex
 	routes  []finderEntry
@@ -35,24 +34,35 @@ func NewRoutesFinder[T FindableRoute](routes []T) *RoutesFinder[T] {
 	return f
 }
 
-var (
-	splatSlash = regexp.MustCompile(`/\*`)
-	splatWord  = regexp.MustCompile(`(\w)\*`)
-)
-
-// Add mirrors RoutesFinder.add.
+// Add mirrors RoutesFinder.add: a regexp matcher is used as is, a string
+// matcher goes through toExpressPath and path-to-regexp 9 (default options:
+// end, trailing, case insensitive). An invalid matcher panics with the
+// *PathError path-to-regexp throws.
 func (f *RoutesFinder[T]) Add(route T) {
 	matcher, re := route.findMatcher()
-	if re == nil {
-		p := splatSlash.ReplaceAllString(matcher, "{*splat}")
-		p = splatWord.ReplaceAllString(p, "$1{*splat}")
-		re = compilePathToRegexp8(p)
+	var t interface{ MatchString(string) bool }
+	if re != nil {
+		t = re
+	} else {
+		source, _, err := pathToRegexpV9(ToExpressPath(matcher), p2rOptions{End: true, Trailing: true})
+		if err != nil {
+			panic(err)
+		}
+		js, err := compileJSRegExp(source, true)
+		if err != nil {
+			panic(err)
+		}
+		t = jsTester{js}
 	}
 	f.mu.Lock()
-	f.routes = append(f.routes, finderEntry{route: route, re: re})
+	f.routes = append(f.routes, finderEntry{route: route, re: t})
 	f.matches = map[string]*T{}
 	f.mu.Unlock()
 }
+
+type jsTester struct{ re *jsRegExp }
+
+func (t jsTester) MatchString(s string) bool { return t.re.test(s) }
 
 // Find mirrors RoutesFinder.find.
 func (f *RoutesFinder[T]) Find(url, method string) (T, bool) {
@@ -83,49 +93,4 @@ func (f *RoutesFinder[T]) Find(url, method string) (T, bool) {
 	}
 	f.matches[key] = nil
 	return zero, false
-}
-
-// compilePathToRegexp8 mirrors pathToRegexp(path) of path-to-regexp 8
-// (sensitive false, end true, trailing true) for the syntax Medusa uses:
-// :param, *wildcard and {optional} groups.
-func compilePathToRegexp8(path string) *regexp.Regexp {
-	var b strings.Builder
-	i := 0
-	name := func() string {
-		j := i
-		for j < len(path) && (path[j] == '_' || path[j] == '$' || (path[j] >= '0' && path[j] <= '9') || (path[j] >= 'a' && path[j] <= 'z') || (path[j] >= 'A' && path[j] <= 'Z')) {
-			j++
-		}
-		n := path[i:j]
-		i = j
-		return n
-	}
-	for i < len(path) {
-		c := path[i]
-		switch c {
-		case '{':
-			b.WriteString("(?:")
-			i++
-		case '}':
-			b.WriteString(")?")
-			i++
-		case ':':
-			i++
-			name()
-			b.WriteString(`([^/]+)`)
-		case '*':
-			i++
-			name()
-			b.WriteString(`([\s\S]+)`)
-		case '\\':
-			if i+1 < len(path) {
-				b.WriteString(regexp.QuoteMeta(string(path[i+1])))
-			}
-			i += 2
-		default:
-			b.WriteString(regexp.QuoteMeta(string(c)))
-			i++
-		}
-	}
-	return regexp.MustCompile("(?i)^(?:" + b.String() + `)(?:/$)?$`)
 }

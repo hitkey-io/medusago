@@ -457,7 +457,7 @@ func InitializeWithOptions(ctx context.Context, cfg config.ConfigModule, opts Op
 		routes = append(routes, p.Routes...)
 		mws = append(mws, p.Middlewares...)
 	}
-	medusahttp.LoadAPI(app, medusahttp.ApiLoaderOptions{
+	if err := medusahttp.LoadAPI(app, medusahttp.ApiLoaderOptions{
 		Routes:               append(routes, opts.Routes...),
 		Middlewares:          append(mws, opts.Middlewares...),
 		AdminCors:            cfg.ProjectConfig.HTTP.AdminCors,
@@ -472,7 +472,11 @@ func InitializeWithOptions(ctx context.Context, cfg config.ConfigModule, opts Op
 		StorePublishableKey:  middlewares.EnsurePublishableApiKey,
 		StoreLocale:          middlewares.ApplyLocale,
 		IsFeatureEnabled:     flagRouter.IsFeatureEnabled,
-	})
+	}); err != nil {
+		closeStore()
+		pool.Close()
+		return nil, err
+	}
 	app.Handle("GET", "/health", func(req *medusahttp.MedusaRequest, res *medusahttp.MedusaResponse, _ medusahttp.NextFunction) error {
 		res.Status(200).Send("OK")
 		return nil
