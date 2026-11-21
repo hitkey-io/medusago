@@ -95,6 +95,15 @@ func FeedNotification(to any, data *dal.Record) *dal.Record {
 	return n
 }
 
+// NotificationRecipient mirrors `input.to ?? ""`: the user the feed
+// notification of an import or export goes to ("" = every admin user).
+func NotificationRecipient(to any) any {
+	if to == nil {
+		return ""
+	}
+	return to
+}
+
 // ExportFeedData builds the notification data of an export ({ title,
 // description, file? }).
 func ExportFeedData(title, description string, file *dal.Record) *dal.Record {

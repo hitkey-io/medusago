@@ -14,6 +14,8 @@ import (
 type ImportProductsInput struct {
 	Filename    string
 	FileContent string
+	// To is the user the feed notification goes to (nil = "").
+	To any
 }
 
 // ImportProductsWorkflowID mirrors importProductsWorkflowId.
@@ -32,14 +34,14 @@ var ImportProductsWorkflow = composer.CreateWorkflow(ImportProductsWorkflowID,
 		if _, err := steps.WaitConfirmationProductImportStep.Run(e, nil); err != nil {
 			return steps.ImportSummary{}, err
 		}
-		failure := []*dal.Record{commonsteps.FeedNotification("", commonsteps.ExportFeedData("Product import", fmt.Sprintf("Failed to import products from file %s", in.Filename), nil))}
+		failure := []*dal.Record{commonsteps.FeedNotification(commonsteps.NotificationRecipient(in.To), commonsteps.ExportFeedData("Product import", fmt.Sprintf("Failed to import products from file %s", in.Filename), nil))}
 		if _, err := notificationsteps.NotifyOnFailureStep.Run(e, failure); err != nil {
 			return steps.ImportSummary{}, err
 		}
 		if _, err := BatchProductsWorkflow.RunAsStep(e, BatchProductsInput{Create: batch.Create, Update: batch.Update}); err != nil {
 			return steps.ImportSummary{}, err
 		}
-		done := []*dal.Record{commonsteps.FeedNotification("", commonsteps.ExportFeedData("Product import", fmt.Sprintf("Product import of file %s completed successfully!", in.Filename), nil))}
+		done := []*dal.Record{commonsteps.FeedNotification(commonsteps.NotificationRecipient(in.To), commonsteps.ExportFeedData("Product import", fmt.Sprintf("Product import of file %s completed successfully!", in.Filename), nil))}
 		if _, err := notificationsteps.SendNotificationsStep.Run(e, done); err != nil {
 			return steps.ImportSummary{}, err
 		}

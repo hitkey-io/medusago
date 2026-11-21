@@ -22,6 +22,8 @@ type ExportInventoryItemsDTO struct {
 	Select    []string
 	Filter    *dal.Record
 	BatchSize any
+	// To is the user the feed notification goes to (nil = "").
+	To any
 }
 
 // ExportInventoryItemsStepOutput is { id, filename }.

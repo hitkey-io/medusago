@@ -20,6 +20,8 @@ type ExportProductsDTO struct {
 	Select    []string
 	Filter    *dal.Record
 	BatchSize any
+	// To is the user the feed notification goes to (nil = "").
+	To any
 }
 
 // ExportProductsStepOutput is { id, filename }.

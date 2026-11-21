@@ -19,7 +19,7 @@ var ExportInventoryItemsWorkflow = composer.CreateWorkflow(ExportInventoryItemsW
 		if err != nil {
 			return nil, err
 		}
-		failure := []*dal.Record{commonsteps.FeedNotification("", commonsteps.ExportFeedData("Inventory export", "Failed to export inventory items, please try again later.", nil))}
+		failure := []*dal.Record{commonsteps.FeedNotification(commonsteps.NotificationRecipient(in.To), commonsteps.ExportFeedData("Inventory export", "Failed to export inventory items, please try again later.", nil))}
 		if _, err := notificationsteps.NotifyOnFailureStep.Run(e, failure); err != nil {
 			return nil, err
 		}
@@ -34,7 +34,7 @@ var ExportInventoryItemsWorkflow = composer.CreateWorkflow(ExportInventoryItemsW
 		if r, ok := details.Data.(*dal.Record); ok {
 			url, _ = r.Get("url")
 		}
-		notification := commonsteps.FeedNotification("", commonsteps.ExportFeedData("Inventory export", "Inventory export completed successfully!", commonsteps.ExportedFile(file.Filename, url, "text/csv")))
+		notification := commonsteps.FeedNotification(commonsteps.NotificationRecipient(in.To), commonsteps.ExportFeedData("Inventory export", "Inventory export completed successfully!", commonsteps.ExportedFile(file.Filename, url, "text/csv")))
 		_, err = notificationsteps.SendNotificationsStep.Run(e, []*dal.Record{notification})
 		return nil, err
 	})
