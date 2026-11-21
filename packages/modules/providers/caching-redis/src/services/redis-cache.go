@@ -25,6 +25,47 @@ import (
 // Identifier mirrors RedisCachingProvider.identifier.
 const Identifier = "cache-redis"
 
+// clearBatchSize mirrors CLEAR_BATCH_SIZE (SSCAN COUNT of clear({ tags })).
+const clearBatchSize = 1000
+
+// pruneExpiredTagMembersScript mirrors PRUNE_EXPIRED_TAG_MEMBERS_SCRIPT:
+// KEYS[1] is a tag set, KEYS[2..n] are members read from it. Removes the
+// members whose entry no longer exists (expired by TTL) and returns the live
+// ones. Runs as a script so a concurrent set() cannot recreate an entry
+// between the existence check and the SREM. The text is byte-identical to
+// upstream so both runtimes share the script SHA.
+var pruneExpiredTagMembersScript = redis.NewScript(`
+local live = {}
+for i = 2, #KEYS do
+  if redis.call('EXISTS', KEYS[i]) == 1 then
+    live[#live + 1] = KEYS[i]
+  else
+    redis.call('SREM', KEYS[1], KEYS[i])
+  end
+end
+return live
+`)
+
+// indexEntryInTagSetsScript mirrors INDEX_ENTRY_IN_TAG_SETS_SCRIPT: KEYS are
+// tag sets, ARGV[1] the entry key to index, ARGV[2] the expiry the sets need
+// for this entry in seconds (0 = the entry never expires). A tag set is shared
+// by entries with different TTLs, so its expiry is only ever extended.
+var indexEntryInTagSetsScript = redis.NewScript(`
+local ttl = tonumber(ARGV[2])
+for i = 1, #KEYS do
+  local existed = redis.call('EXISTS', KEYS[i]) == 1
+  redis.call('SADD', KEYS[i], ARGV[1])
+  if ttl == 0 then
+    redis.call('PERSIST', KEYS[i])
+  else
+    local current = redis.call('TTL', KEYS[i])
+    if not existed or (current >= 0 and current < ttl) then
+      redis.call('EXPIRE', KEYS[i], ttl)
+    end
+  end
+end
+`)
+
 // RedisCachingProvider mirrors RedisCachingProvider: entries are hashes
 // <prefix><key> { data, options } (data: a format byte, 0 plain or 1 gzip,
 // then the JSON), with a forward tag index <prefix>tag:<hashed tag> (set of
@@ -45,7 +86,9 @@ type Options struct {
 }
 
 // NewRedisCachingProvider mirrors the constructor (ttl 3600, compression
-// threshold 2048).
+// threshold 2048). Upstream registers its two Lua scripts with defineCommand
+// (EVALSHA); redis.Script does the same (EVALSHA, EVAL on NOSCRIPT), also
+// inside pipelines once the script is loaded.
 func NewRedisCachingProvider(client redis.UniversalClient, prefix string, hasher func(string) string, logger *slog.Logger, opts Options) *RedisCachingProvider {
 	if logger == nil {
 		logger = slog.Default()
@@ -318,16 +361,28 @@ func (p *RedisCachingProvider) set(ctx context.Context, o types.ProviderSetOptio
 		if ttl != 0 {
 			pipe.Expire(ctx, tagsKey, secs(ttl+60))
 		}
-		for _, h := range hashedTags {
-			tagKey := p.tagKey(h, true)
-			pipe.SAdd(ctx, tagKey, keyName)
-			if ttl != 0 {
-				pipe.Expire(ctx, tagKey, secs(ttl+60))
-			}
+		tagKeys := make([]string, len(hashedTags))
+		for i, h := range hashedTags {
+			tagKeys[i] = p.tagKey(h, true)
+		}
+		tagTTL := 0
+		if ttl != 0 {
+			tagTTL = ttl + 60
+		}
+		// Loaded first so the pipelined EVALSHA never answers NOSCRIPT.
+		if err := indexEntryInTagSetsScript.Load(ctx, p.client).Err(); err != nil {
+			return err
+		}
+		indexEntryInTagSetsScript.EvalSha(ctx, pipe, tagKeys, keyName, tagTTL)
+	}
+	cmds, _ := pipe.Exec(ctx)
+	// the indexing script replies nil (redis.Nil), like ioredis' null
+	for _, c := range cmds {
+		if err := c.Err(); err != nil && !errors.Is(err, redis.Nil) {
+			return err
 		}
 	}
-	_, err = pipe.Exec(ctx)
-	return err
+	return nil
 }
 
 // Clear mirrors clear({ key, tags, options }).
@@ -352,16 +407,59 @@ func (p *RedisCachingProvider) clear(ctx context.Context, o types.ProviderClearO
 			return p.Flush(ctx)
 		}
 	}
-	keys, err := p.keysOfTags(ctx, o.Tags)
-	if err != nil || len(keys) == 0 {
-		return err
-	}
-	if !o.Options {
-		return p.deleteEntries(ctx, keys)
-	}
-	if o.AutoInvalidate == nil || !*o.AutoInvalidate {
+	if o.Options && (o.AutoInvalidate == nil || !*o.AutoInvalidate) {
 		return nil
 	}
+	// Iterate tag members in batches so memory stays bounded for large tags.
+	for _, t := range o.Tags {
+		tagKey := p.tagKey(t, false)
+		var cursor uint64
+		for {
+			keyNames, next, err := p.client.SScan(ctx, tagKey, cursor, "", clearBatchSize).Result()
+			if err != nil {
+				return err
+			}
+			cursor = next
+			live, err := p.pruneExpiredTagMembers(ctx, tagKey, keyNames)
+			if err != nil {
+				return err
+			}
+			if err := p.clearTaggedEntries(ctx, live, o.Options); err != nil {
+				return err
+			}
+			if cursor == 0 {
+				break
+			}
+		}
+	}
+	return nil
+}
+
+// pruneExpiredTagMembers mirrors #pruneExpiredTagMembers: Redis expiry deletes
+// an entry but leaves its key in the forward tag sets; they are dropped here.
+func (p *RedisCachingProvider) pruneExpiredTagMembers(ctx context.Context, tagKey string, keyNames []string) ([]string, error) {
+	if len(keyNames) == 0 {
+		return keyNames, nil
+	}
+	keys := append([]string{tagKey}, keyNames...)
+	res, err := pruneExpiredTagMembersScript.Run(ctx, p.client, keys).StringSlice()
+	if errors.Is(err, redis.Nil) {
+		return []string{}, nil
+	}
+	return res, err
+}
+
+// clearTaggedEntries mirrors #clearTaggedEntries.
+func (p *RedisCachingProvider) clearTaggedEntries(ctx context.Context, keys []string, hasOptions bool) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	// No options (user explicit call): clear everything.
+	if !hasOptions {
+		return p.deleteEntries(ctx, keys)
+	}
+	// autoInvalidate is true (strategy call): only entries with
+	// autoInvalidate=true (default).
 	pipe := p.client.Pipeline()
 	cmds := make([]*redis.StringCmd, len(keys))
 	for i, k := range keys {

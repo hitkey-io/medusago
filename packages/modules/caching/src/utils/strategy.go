@@ -51,7 +51,9 @@ func (s *DefaultCacheStrategy) ObjectHash(input any) (string, error) {
 
 // OnApplicationStart mirrors onApplicationStart: the parser over the merged
 // schema and the joiner configs, and the invalidation on every event of the
-// event bus (a "*" subscriber and an interceptor).
+// event bus through a "*" subscriber only, so invalidation runs where the
+// event bus runs subscribers (once per event). Upstream no longer registers
+// the handler as an interceptor too (2.23).
 func (s *DefaultCacheStrategy) OnApplicationStart(schema *graphql.Schema, joinerConfigs []*joiner.ModuleJoinerConfig, bus any) {
 	s.mu.Lock()
 	s.parser = NewCacheInvalidationParser(schema, joinerConfigs)
@@ -60,11 +62,6 @@ func (s *DefaultCacheStrategy) OnApplicationStart(schema *graphql.Schema, joiner
 		sub.Subscribe("*", func(ctx context.Context, ev eventbus.Event) error {
 			s.HandleEvent(ctx, ev.Name, ev.Data)
 			return nil
-		})
-	}
-	if ic, ok := bus.(eventbus.Interceptable); ok {
-		ic.AddInterceptor(func(m eventbus.Message, _ bool, _ string) {
-			s.HandleEvent(context.Background(), m.Name, m.Data)
 		})
 	}
 }
