@@ -462,8 +462,19 @@ func draftPromotionsWorkflow(name, action, changeAction, detailKey string, valid
 			if _, err := draftordersteps.UpdateDraftOrderPromotionsStep.Run(e, draftordersteps.UpdateDraftOrderPromotionsInput{ID: in.OrderID, PromoCodes: in.PromoCodes, Action: action}); err != nil {
 				return nil, err
 			}
+			// The add workflow skips promotions already linked to the order, so
+			// cancelling the edit keeps them (linkedPromotionIds).
+			linked := map[any]bool{}
+			if action == cartsteps.PromotionActionAdd {
+				for _, p := range recs(g(order, "promotions")) {
+					linked[g(p, "id")] = true
+				}
+			}
 			actions := []*dal.Record{}
 			for _, p := range promotions {
+				if linked[g(p, "id")] {
+					continue
+				}
 				a := dal.NewRecord()
 				a.Set("action", changeAction)
 				a.Set("reference", "order_promotion")
