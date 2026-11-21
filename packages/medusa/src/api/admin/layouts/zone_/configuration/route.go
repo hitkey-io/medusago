@@ -137,8 +137,8 @@ var AdminSetLayoutConfiguration = zod.Object(
 	zod.F("configuration", zod.Object(zod.F("widgets", zod.Record(zod.String(), layoutWidgetPreference)))),
 )
 
-// Middlewares mirrors layoutConfigurationRoutesMiddlewares (requireSuperAdmin
-// is a no-op without RBAC).
+// Middlewares mirrors layoutConfigurationRoutesMiddlewares (authorizeIfNecessary
+// is an RBAC policy, not ported).
 var Middlewares = []medusahttp.MiddlewareRoute{
 	{Methods: []string{"POST"}, Matcher: "/admin/layouts/:zone/configuration", Middlewares: []medusahttp.MiddlewareFunction{httputils.ValidateAndTransformBody(httputils.Schema(AdminSetLayoutConfiguration))}},
 }
