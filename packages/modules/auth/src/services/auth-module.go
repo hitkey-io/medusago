@@ -21,7 +21,8 @@ type AuthModuleService struct {
 	providers map[string]authtypes.AuthProvider
 	// identifiers mirrors auth_providers_identifier (registration order).
 	identifiers []string
-	// container resolves the cache module (Modules.CACHE dependency).
+	// container resolves the cache and locking modules (Modules.CACHE and
+	// Modules.LOCKING dependencies).
 	container modulessdk.Resolver
 }
 

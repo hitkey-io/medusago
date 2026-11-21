@@ -8,6 +8,7 @@ import (
 	"time"
 
 	cachetypes "github.com/hitkey-io/medusago/packages/core/types/src/cache"
+	lockingtypes "github.com/hitkey-io/medusago/packages/core/types/src/locking"
 	"github.com/hitkey-io/medusago/packages/core/utils/src/common"
 	"github.com/hitkey-io/medusago/packages/core/utils/src/dal"
 	utilsmodulessdk "github.com/hitkey-io/medusago/packages/core/utils/src/modules-sdk"
@@ -546,6 +547,34 @@ func (s *AuthModuleService) createAuthMfaChallenge(ctx context.Context, authIden
 func (s *AuthModuleService) VerifyAuthMfaChallenge(ctx context.Context, id, method, code string, authIdentityID any) (*dal.Record, error) {
 	// no @EmitEvents upstream: the auth module writes emit no events
 	ctx = dal.WithoutEmit(ctx)
+	// The challenge is verified under a lock keyed like its cache entry, so
+	// concurrent requests can't share an attempt.
+	locking, err := s.getLocking()
+	if err != nil {
+		return nil, err
+	}
+	out, err := locking.Execute(ctx, []string{challengeKey(id)}, func(ctx context.Context) (any, error) {
+		return s.verifyAuthMfaChallengeLocked(ctx, id, method, code, authIdentityID)
+	}, lockingtypes.ExecuteArgs{})
+	if err != nil {
+		return nil, err
+	}
+	c, _ := out.(*dal.Record)
+	return c, nil
+}
+
+// getLocking mirrors getLocking_: the locking module is required for the MFA
+// challenges.
+func (s *AuthModuleService) getLocking() (lockingtypes.ILockingModule, error) {
+	if s.container != nil {
+		if m, ok := s.container.Resolve(utilsmodulessdk.LOCKING).(lockingtypes.ILockingModule); ok {
+			return m, nil
+		}
+	}
+	return nil, common.NewMedusaError(common.MedusaErrorTypes.INVALID_ARGUMENT, "Locking module dependency is required when using MFA challenges")
+}
+
+func (s *AuthModuleService) verifyAuthMfaChallengeLocked(ctx context.Context, id, method, code string, authIdentityID any) (*dal.Record, error) {
 	c, err := s.retrieveMfaChallenge(ctx, id)
 	if err != nil {
 		return nil, err
