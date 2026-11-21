@@ -17,6 +17,12 @@ func withDefaults(o Options) Options {
 	if o.Role == "" {
 		o.Role = "master"
 	}
+	if o.KeepAlive == 0 {
+		o.KeepAlive = 30000
+	}
+	if o.Protocol == 0 {
+		o.Protocol = 3
+	}
 	if o.TLS && o.TLSOptions == (TLSOptions{}) {
 		o.TLSOptions.RejectUnauthorized = true
 	}
@@ -60,13 +66,29 @@ func TestResolveLikeIoredis(t *testing.T) {
 	}
 }
 
+func TestIoredis6Defaults(t *testing.T) {
+	if o := Resolve("redis://h", nil); o.KeepAlive != 30000 || o.Protocol != 3 {
+		t.Errorf("defaults %+v", o)
+	}
+	// keepAlive: 0 disables the keep-alive, protocol: 2 keeps RESP2
+	if o := Resolve("redis://h", map[string]any{"keepAlive": 0, "protocol": 2}); o.KeepAlive != 0 || o.Protocol != 2 {
+		t.Errorf("explicit %+v", o)
+	}
+}
+
 func TestGoRedisOptions(t *testing.T) {
 	ro := Resolve("redis://h", map[string]any{"commandTimeout": 1500, "socketTimeout": 900, "maxRetriesPerRequest": 0}).GoRedisOptions()
 	if ro.ReadTimeout != 900*time.Millisecond || ro.WriteTimeout != 900*time.Millisecond {
 		t.Errorf("timeouts %v %v", ro.ReadTimeout, ro.WriteTimeout)
 	}
-	if ro.MaxRetries != -1 || ro.MinRetryBackoff != 50*time.Millisecond || ro.MaxRetryBackoff != 2*time.Second {
+	if ro.MaxRetries != -1 || ro.MinRetryBackoff != 50*time.Millisecond || ro.MaxRetryBackoff != 5*time.Second {
 		t.Errorf("retries %d %v %v", ro.MaxRetries, ro.MinRetryBackoff, ro.MaxRetryBackoff)
+	}
+	if ro.Protocol != 3 {
+		t.Errorf("protocol %d", ro.Protocol)
+	}
+	if ro := Resolve("redis://h", map[string]any{"protocol": 2}).GoRedisOptions(); ro.Protocol != 2 {
+		t.Errorf("protocol 2: %d", ro.Protocol)
 	}
 	ro = Resolve("redis://h", map[string]any{"tls": map[string]any{"rejectUnauthorized": false, "servername": "x"}}).GoRedisOptions()
 	if ro.TLSConfig == nil || !ro.TLSConfig.InsecureSkipVerify || ro.TLSConfig.ServerName != "x" {

@@ -1,7 +1,24 @@
-// Package ioredis resolves connection options the way ioredis 5 does for
-// `new Redis(url, options)` and builds the matching go-redis client, so that
-// a Go server connects to the same Redis server, database and key space as
-// an upstream Node server given the same redisUrl and redisOptions.
+// Package ioredis resolves connection options the way ioredis 6 (the
+// client of the upstream Redis modules: event bus, workflow engine, cache,
+// caching, locking) does for `new Redis(url, options)` and builds the
+// matching go-redis client, so that a Go server connects to the same Redis
+// server, database and key space as an upstream Node server given the same
+// redisUrl and redisOptions.
+//
+// ioredis 6 changed three connection defaults, mirrored here:
+//   - protocol 3 (RESP3, HELLO 3 on connect, falling back to RESP2 when the
+//     server refuses it); go-redis v9 negotiates the same way. protocol: 2
+//     in redisOptions keeps RESP2 for providers without RESP3. The protocol
+//     only changes the wire format: replies are decoded to the same values
+//     and the keys and Lua scripts are the same with either.
+//   - keepAlive 30000: TCP keep-alive starts after 30 s idle (ioredis 5:
+//     disabled); keepAlive: 0 disables it.
+//   - retryStrategy min(2^(times-1) * 50, 5000) ms plus up to 200 ms of
+//     jitter (ioredis 5: min(times * 50, 2000)): mapped to the go-redis
+//     exponential retry backoff with jitter between 50 ms and 5 s.
+//
+// The session store of the project config (projectConfig.redisOptions)
+// uses node-redis upstream since 2.23; it still goes through this package.
 package ioredis
 
 import (
@@ -39,6 +56,8 @@ type Options struct {
 	TLS            bool
 	KeyPrefix      string
 	ConnectionName string
+	// Protocol is the RESP version (2 or 3, default 3).
+	Protocol int
 	// ConnectTimeout in milliseconds (ioredis default 10000).
 	ConnectTimeout int
 	// Family is the IP family (4, 6, or 0 for both).
@@ -177,8 +196,8 @@ func Resolve(redisURL string, redisOptions map[string]any) Options {
 	}
 	defaults(opts, map[string]any{
 		"port": 6379, "host": "localhost", "db": 0, "keyPrefix": "", "connectTimeout": 10000,
-		"family": 0, "keepAlive": 0, "noDelay": true, "maxRetriesPerRequest": 20, "lazyConnect": false,
-		"role": "master", "disableClientInfo": false,
+		"family": 0, "keepAlive": 30000, "noDelay": true, "maxRetriesPerRequest": 20, "lazyConnect": false,
+		"role": "master", "disableClientInfo": false, "protocol": 3,
 	})
 	o := Options{
 		Host:              str(opts["host"]),
@@ -190,6 +209,7 @@ func Resolve(redisURL string, redisOptions map[string]any) Options {
 		Port:              num(opts["port"]),
 		DB:                num(opts["db"]),
 		ConnectTimeout:    num(opts["connectTimeout"]),
+		Protocol:          num(opts["protocol"]),
 		Family:            num(opts["family"]),
 		KeepAlive:         num(opts["keepAlive"]),
 		NoDelay:           truthy(opts["noDelay"]),
@@ -314,9 +334,10 @@ func (o Options) GoRedisOptions() *redis.Options {
 		DB:              o.DB,
 		ClientName:      o.ConnectionName,
 		DisableIdentity: o.DisableClientInfo,
-		// ioredis retryStrategy: min(times * 50, 2000) ms
+		Protocol:        o.goRedisProtocol(),
+		// ioredis 6 retryStrategy: min(2^(times-1) * 50, 5000) ms + jitter
 		MinRetryBackoff: 50 * time.Millisecond,
-		MaxRetryBackoff: 2000 * time.Millisecond,
+		MaxRetryBackoff: 5000 * time.Millisecond,
 	}
 	switch {
 	case o.MaxRetriesPerRequest < 0:
@@ -349,6 +370,15 @@ func (o Options) GoRedisOptions() *redis.Options {
 	return ro
 }
 
+// goRedisProtocol is the RESP version for go-redis: 2 when asked, else 3
+// (ioredis sends HELLO only for protocol 3).
+func (o Options) goRedisProtocol() int {
+	if o.Protocol == 2 {
+		return 2
+	}
+	return 3
+}
+
 func (o Options) tlsConfig() *tls.Config {
 	c := &tls.Config{ServerName: o.Host, InsecureSkipVerify: !o.TLSOptions.RejectUnauthorized}
 	if o.TLSOptions.ServerName != "" {
@@ -368,7 +398,8 @@ func (o Options) tlsConfig() *tls.Config {
 }
 
 // dialer mirrors the socket options of ioredis: the IP family, TCP
-// keep-alive (disabled unless keepAlive > 0) and no-delay.
+// keep-alive (setKeepAlive(true, keepAlive) when keepAlive > 0, 30000 by
+// default) and no-delay.
 func (o Options) dialer(timeout time.Duration, tlsConfig *tls.Config) func(ctx context.Context, network, addr string) (net.Conn, error) {
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if network == "tcp" {
@@ -429,6 +460,7 @@ func New(redisURL string, redisOptions map[string]any) *Client {
 			DB:               ro.DB,
 			ClientName:       ro.ClientName,
 			DisableIdentity:  ro.DisableIdentity,
+			Protocol:         ro.Protocol,
 			MaxRetries:       ro.MaxRetries,
 			MinRetryBackoff:  ro.MinRetryBackoff,
 			MaxRetryBackoff:  ro.MaxRetryBackoff,
