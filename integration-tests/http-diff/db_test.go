@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hitkey-io/medusago/integration-tests/http-diff/testapp/brand"
+	"github.com/hitkey-io/medusago/integration-tests/testdb"
 	"github.com/hitkey-io/medusago/packages/core/framework/src/config"
 	"github.com/hitkey-io/medusago/packages/medusa/src/commands/db"
 )
@@ -41,6 +42,7 @@ func setupDatabase(t *testing.T, name string) string {
 		}
 	}
 	conn.Close(ctx)
+	testdb.DropWhenDone(t, admin, name)
 
 	u, _ := url.Parse(admin)
 	u.Path = "/" + name

@@ -11,7 +11,9 @@
 # Postgres container. TEMPLATE_DB is a database migrated by upstream (a
 # scenario's .env file may name another one with a TEMPLATE_DB line).
 # REF_APP, REC_DB and PORT allow parallel recordings (another checkout,
-# another database and port).
+# another database and port). The database of a scenario is dropped when its
+# recording succeeds; KEEP_DB=true keeps it (to compare it with the database of
+# a Go run, see MEDUSA_TEST_KEEP_DB).
 #
 # Scenarios with fake third-party services (MEDUSA_TEST_FAKE_HOSTS,
 # MEDUSA_TEST_MODULES, see fakes_test.go) need a reference application
@@ -115,4 +117,9 @@ for scenario in "${scenarios[@]}"; do
   for _ in $(seq 1 50); do curl -sf "http://localhost:$PORT/health" >/dev/null || break; sleep 0.2; done
   rm -f "$pidfile" "$restart_script"
   trap - EXIT
+  # The recorded database is only needed while the scenario runs: drop it unless
+  # KEEP_DB=true (a failed recording stops the script above, so its database stays).
+  if [ "${KEEP_DB:-false}" != "true" ]; then
+    psql_db -c "drop database if exists $DB with (force)"
+  fi
 done

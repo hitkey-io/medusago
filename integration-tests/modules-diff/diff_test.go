@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hitkey-io/medusago/integration-tests/testdb"
 	"github.com/hitkey-io/medusago/packages/core/framework/src/config"
 	"github.com/hitkey-io/medusago/packages/core/query/src/joiner"
 	"github.com/hitkey-io/medusago/packages/core/query/src/query"
@@ -71,6 +72,7 @@ func setupDatabase(t *testing.T, name string) *pgxpool.Pool {
 		}
 	}
 	conn.Close(ctx)
+	testdb.DropWhenDone(t, admin, name)
 
 	u, _ := url.Parse(admin)
 	u.Path = "/" + name
