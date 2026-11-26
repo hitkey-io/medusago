@@ -4,6 +4,7 @@ package api
 
 import (
 	medusahttp "github.com/hitkey-io/medusago/packages/core/framework/src/http"
+	"github.com/hitkey-io/medusago/packages/core/framework/src/http/middlewares"
 	apikeys "github.com/hitkey-io/medusago/packages/medusa/src/api/admin/api-keys"
 	admincampaigns "github.com/hitkey-io/medusago/packages/medusa/src/api/admin/campaigns"
 	adminclaims "github.com/hitkey-io/medusago/packages/medusa/src/api/admin/claims"
@@ -86,6 +87,9 @@ import (
 // Middlewares mirrors the default export of middlewares.ts.
 func Middlewares() []medusahttp.MiddlewareRoute {
 	var out []medusahttp.MiddlewareRoute
+	// upstream: { matcher: "/admin{*splat}", middlewares: [setSecretApiKeyContext] },
+	// the first admin entry after the store ones (a global middleware: no methods)
+	out = append(out, medusahttp.MiddlewareRoute{Matcher: "/admin{*splat}", Middlewares: []medusahttp.MiddlewareFunction{middlewares.SetSecretApiKeyContext}})
 	// upstream order: ...auth, ..., regions, users, ..., stores, ..., sales channels
 	out = append(out, auth.AuthRoutesMiddlewares...)
 	out = append(out, regions.AdminRegionRoutesMiddlewares...)

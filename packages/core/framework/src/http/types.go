@@ -67,7 +67,10 @@ type MedusaRequest struct {
 	RestrictedFields      []string
 	StoreRelationsLimit   int
 	PublishableKeyContext *dal.Record
-	Locale                string
+	// SecretKeyContext mirrors req.secret_key_context: { created_by } of the
+	// secret API key a request is authenticated with (setSecretApiKeyContext).
+	SecretKeyContext *dal.Record
+	Locale           string
 	// PricingContext / TaxContext mirror req.pricingContext and
 	// req.taxContext (store routes).
 	PricingContext          *dal.Record

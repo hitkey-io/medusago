@@ -42,6 +42,18 @@ func ActorID(req *medusahttp.MedusaRequest) any {
 	return v
 }
 
+// CreatorID mirrors `req.secret_key_context?.created_by ?? req.auth_context.actor_id`:
+// a request authenticated with a secret API key acts as the user who created
+// the key.
+func CreatorID(req *medusahttp.MedusaRequest) any {
+	if req.SecretKeyContext != nil {
+		if v, _ := req.SecretKeyContext.Get("created_by"); v != nil {
+			return v
+		}
+	}
+	return ActorID(req)
+}
+
 // RespondOrder refetches the order with remoteQuery({ entryPoint: "order",
 // variables: { id }, fields }) and writes { order }.
 func RespondOrder(req *medusahttp.MedusaRequest, res *medusahttp.MedusaResponse, id string) error {

@@ -15,7 +15,7 @@ func POST(req *medusahttp.MedusaRequest, res *medusahttp.MedusaResponse) error {
 	if v, ok := in.Get("labels"); !ok || v == nil {
 		in.Set("labels", []any{})
 	}
-	in.Set("created_by", orders.ActorID(req))
+	in.Set("created_by", orders.CreatorID(req))
 	if _, err := workflows.CreateOrderShipmentWorkflow.Run(req.Ctx(), req.Scope, workflows.CreateOrderShipmentInput{OrderID: req.Params["id"], FulfillmentID: req.Params["fulfillment_id"], Input: in}); err != nil {
 		return err
 	}

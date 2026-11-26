@@ -34,7 +34,7 @@ func GET(req *medusahttp.MedusaRequest, res *medusahttp.MedusaResponse) error {
 // POST mirrors POST /admin/draft-orders/:id.
 func POST(req *medusahttp.MedusaRequest, res *medusahttp.MedusaResponse) error {
 	in := orders.BodyCopy(req)
-	in.Set("user_id", orders.ActorID(req))
+	in.Set("user_id", orders.CreatorID(req))
 	in.Set("id", req.Params["id"])
 	if _, err := draftworkflows.UpdateDraftOrderWorkflow.Run(req.Ctx(), req.Scope, in); err != nil {
 		return err

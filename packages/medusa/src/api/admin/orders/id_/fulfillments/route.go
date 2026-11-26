@@ -11,7 +11,7 @@ import (
 func POST(req *medusahttp.MedusaRequest, res *medusahttp.MedusaResponse) error {
 	in := orders.BodyCopy(req)
 	in.Set("order_id", req.Params["id"])
-	in.Set("created_by", orders.ActorID(req))
+	in.Set("created_by", orders.CreatorID(req))
 	if _, err := workflows.CreateOrderFulfillmentWorkflow.Run(req.Ctx(), req.Scope, workflows.CreateOrderFulfillmentInput{OrderID: req.Params["id"], Input: in}); err != nil {
 		return err
 	}
