@@ -103,7 +103,7 @@ The command:
 2. Syncs the link tables with the links defined by MedusaGo and your application.
 3. Creates and alters the search indexes, if the Search Module is enabled.
 4. Runs the loaders of the modules, which create the initial data, such as the currencies and the module providers.
-5. Runs the data migration scripts that haven't been run yet.
+5. Runs the data migration scripts of MedusaGo and of your application that haven't been run yet.
 
 Running the command again when nothing is pending doesn't change the database.
 
@@ -131,7 +131,7 @@ Run all migration scripts that haven't run yet.
 go run . db:migrate:scripts
 ```
 
-Migration scripts update data after a release, such as filling a new column. Each script runs once, and the command records it in the `script_migrations` table. [db:migrate](#dbmigrate) runs the scripts too, unless you pass `--skip-scripts`.
+Migration scripts update data after a release, such as filling a new column. Each script runs once, and the command records it in the `script_migrations` table. The scripts of your application are the ones registered with the `MigrationScripts` option of the CLI in `main.go`. Learn more in [Data Migration Scripts](!docs!/learn/fundamentals/data-models/write-migration#data-migration-scripts). [db:migrate](#dbmigrate) runs the scripts too, unless you pass `--skip-scripts`.
 
 ---
 

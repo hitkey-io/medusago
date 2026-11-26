@@ -101,7 +101,7 @@ The command:
 1. Runs the pending migrations of every module. Each module's pending migrations run together in a single transaction, so that if one fails, none of that module's pending migrations is applied.
 2. Syncs the [module links](!docs!/learn/fundamentals/module-links).
 3. Runs the [loaders](!docs!/learn/fundamentals/modules/loaders) of the modules.
-4. Runs the migration scripts of MedusaGo that haven't run.
+4. Runs the migration scripts of MedusaGo and of your application that haven't run. Learn more in the [Data Migration Scripts](#data-migration-scripts) section.
 
 You can skip some of the steps with the `--skip-links` and `--skip-scripts` options.
 
@@ -130,11 +130,45 @@ A migration can change data as well as the schema. Use `UpFunc` and `DownFunc` i
 ```go title="src/modules/blog/migrations/Migration20261115095000.go" file="modules/blog/migrationexamples/examples.go" region="data-migration"
 ```
 
-<Note>
+---
 
-Medusa lets projects add data migration scripts in `src/migration-scripts`. MedusaGo runs its own migration scripts, but it doesn't load scripts from a project. To change data once, use a migration with `UpFunc`, or a [custom CLI script](!docs!/learn/fundamentals/custom-cli-scripts) that you run when you decide to.
+## Data Migration Scripts
 
-</Note>
+Sometimes data has to change once after an update. For example, after you add a `published_at` property to the Blog Module's `Post` data model, the posts that were already published need a publication date. Another example is updating data stored in a third-party system.
+
+In those cases, create a data migration script: a function that the `db:migrate` command runs once.
+
+### How to Create a Data Migration Script
+
+A data migration script is a function with the same signature as a [custom CLI script](!docs!/learn/fundamentals/custom-cli-scripts). It receives the [Medusa container](!docs!/learn/fundamentals/medusa-container) of the loaded application.
+
+For example, create the file `src/migration-scripts/migrate-blog-data.go` with the following content:
+
+```go title="src/migration-scripts/migrate-blog-data.go" file="modules/scripts/migrate-blog-data.go" region="migration-script"
+```
+
+The function first makes sure that the Blog Module is registered. Then, it sets the publication date of the published posts that don't have one.
+
+Next, register the script in `main.go` with the `MigrationScripts` option of the CLI:
+
+```go title="main.go" file="project/scripts.go" region="register-migration-scripts"
+```
+
+The key is the name of the script, which the `db:migrate` command records in the `script_migrations` table. Go can't load files at run time, so scripts are registered by name instead of being read from the `src/migration-scripts` directory. Medusa records the file name of a script, such as `migrate-blog-data.ts`. If you move an application from Medusa to MedusaGo, register its scripts under the same names, so that they don't run again.
+
+### Test Data Migration Script
+
+To test out the data migration script, run the migration command:
+
+```bash
+go run . db:migrate
+```
+
+The command runs the pending migrations and migration scripts, including your script. The scripts of MedusaGo run first, then the scripts of your application in the order of their names.
+
+If the script runs successfully, the command won't run it again.
+
+If the script returns an error, the command fails with that error. It runs the script again every time you run the migration command until it succeeds.
 
 ---
 
