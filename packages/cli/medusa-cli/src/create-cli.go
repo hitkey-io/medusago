@@ -42,7 +42,7 @@ import (
 )
 
 // Version is the Medusa version this CLI mirrors (UPSTREAM_VERSION).
-const Version = "2.22.6"
+const Version = "2.23.0"
 
 // defaultPort mirrors defaultPort of create-cli.ts.
 const defaultPort = "9000"
@@ -57,6 +57,12 @@ type Options struct {
 	// Scripts are the scripts `medusa exec <name>` can run. A script given
 	// by file path (./src/scripts/seed.ts) resolves to the name "seed".
 	Scripts map[string]typescommon.ExecScript
+	// MigrationScripts are the data migration scripts of the project
+	// (src/migration-scripts upstream), run once by db:migrate, db:setup and
+	// db:migrate:scripts after the scripts of MedusaGo, in name order. The
+	// key is the name recorded in script_migrations: upstream records the
+	// file name ("initial-data-seed.ts" for a project run from its sources).
+	MigrationScripts map[string]typescommon.ExecScript
 	// OnLoad hooks run after the application is loaded by start, develop,
 	// exec and user (for example to register routes on app.App or
 	// subscribers on the event bus).
@@ -156,9 +162,17 @@ var lintOptions = []option{
 	{name: "fix", kind: boolOption, def: false, describe: "Auto-fix lint issues where possible (ignored)."},
 }
 
-func migrateOptions(a parsedArgs) db.MigrateOptions {
+func (r *runner) projectScripts() db.ProjectScripts {
+	return db.ProjectScripts{
+		Scripts: r.opts.MigrationScripts,
+		App:     loaders.Options{Directory: r.directory, OnLoad: r.opts.OnLoad, Routes: r.opts.Routes, Middlewares: r.opts.Middlewares},
+	}
+}
+
+func (r *runner) migrateOptions(a parsedArgs) db.MigrateOptions {
 	concurrency, _ := a.number("concurrency")
 	return db.MigrateOptions{
+		Project:           r.projectScripts(),
 		SkipLinks:         a.bool("skip-links"),
 		SkipScripts:       a.bool("skip-scripts"),
 		SkipSearch:        a.bool("skip-search"),
@@ -216,7 +230,7 @@ func commandsList() []command {
 				}
 				return exitCode(db.Setup(context.Background(), db.SetupOptions{
 					CreateOptions:  db.CreateOptions{DB: a.string("db"), Directory: r.directory, Interactive: a.bool("interactive"), Logger: r.logger},
-					MigrateOptions: migrateOptions(a),
+					MigrateOptions: r.migrateOptions(a),
 					LoadConfig:     r.loadConfig,
 				}))
 			},
@@ -244,7 +258,7 @@ func commandsList() []command {
 				if !ok {
 					return 1
 				}
-				return r.report(db.Migrate(context.Background(), cfg, migrateOptions(a)))
+				return r.report(db.Migrate(context.Background(), cfg, r.migrateOptions(a)))
 			},
 		},
 		{
@@ -255,7 +269,7 @@ func commandsList() []command {
 				if !ok {
 					return 1
 				}
-				return r.report(db.RunMigrationScripts(context.Background(), cfg))
+				return r.report(db.RunMigrationScripts(context.Background(), cfg, r.projectScripts()))
 			},
 		},
 		{

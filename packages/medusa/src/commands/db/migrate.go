@@ -8,6 +8,7 @@ import (
 	"github.com/hitkey-io/medusago/packages/core/framework/src/plugins"
 	"log/slog"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/hitkey-io/medusago/packages/core/framework/src/container"
 	frameworkmigrations "github.com/hitkey-io/medusago/packages/core/framework/src/migrations"
 	coremodulessdk "github.com/hitkey-io/medusago/packages/core/modules-sdk/src"
+	typescommon "github.com/hitkey-io/medusago/packages/core/types/src/common"
 	modulessdk "github.com/hitkey-io/medusago/packages/core/types/src/modules-sdk"
 	"github.com/hitkey-io/medusago/packages/core/utils/src/common"
 	"github.com/hitkey-io/medusago/packages/core/utils/src/migrations"
@@ -40,6 +42,22 @@ type MigrateOptions struct {
 	// are migrated one at a time, each module in one transaction.
 	Concurrency  int
 	AllOrNothing bool
+	// Project holds the migration scripts of the project.
+	Project ProjectScripts
+}
+
+// ProjectScripts are the data migration scripts of a project
+// (src/migration-scripts upstream). Go cannot load files at run time, so
+// the scripts are registered by the name recorded in script_migrations:
+// upstream records the file name, "initial-data-seed.ts" for a project
+// run from its sources. They run after the scripts of MedusaGo, in name
+// order, with the container of the loaded application.
+type ProjectScripts struct {
+	Scripts map[string]typescommon.ExecScript
+	// App are the options of the application the scripts run in (its
+	// routes, middlewares and OnLoad hooks). The admin is never loaded and
+	// createDefaultsWorkflow does not run, like upstream.
+	App loaders.Options
 }
 
 // ErrDatabaseMissing is returned by EnsureDbExists after it reported the
@@ -173,7 +191,7 @@ func Migrate(ctx context.Context, cfg config.ConfigModule, opts MigrateOptions) 
 
 	if !opts.SkipScripts {
 		terminalSeparator()
-		if err := runMigrationScripts(ctx, pool, cfg, logger); err != nil {
+		if err := runMigrationScripts(ctx, pool, cfg, logger, opts.Project); err != nil {
 			return err
 		}
 	}
@@ -192,8 +210,8 @@ func IsSearchModuleEnabled(cfg config.ConfigModule) bool {
 
 // RunMigrationScripts mirrors `db:migrate:scripts` (runMigrationScripts):
 // the application is loaded (module loaders) and the pending migration
-// scripts are executed.
-func RunMigrationScripts(ctx context.Context, cfg config.ConfigModule) error {
+// scripts are executed (those of the project too, when given).
+func RunMigrationScripts(ctx context.Context, cfg config.ConfigModule, project ...ProjectScripts) error {
 	// the modules and links of the plugins (mergePluginModules)
 	if err := plugins.Apply(&cfg); err != nil {
 		return err
@@ -210,14 +228,49 @@ func RunMigrationScripts(ctx context.Context, cfg config.ConfigModule) error {
 	if err := RunModuleLoaders(ctx, pool, cfg); err != nil {
 		return err
 	}
-	return runMigrationScripts(ctx, pool, cfg, logger)
+	var p ProjectScripts
+	if len(project) > 0 {
+		p = project[0]
+	}
+	return runMigrationScripts(ctx, pool, cfg, logger, p)
 }
 
-func runMigrationScripts(ctx context.Context, pool *pgxpool.Pool, cfg config.ConfigModule, logger *slog.Logger) error {
+func runMigrationScripts(ctx context.Context, pool *pgxpool.Pool, cfg config.ConfigModule, logger *slog.Logger, project ProjectScripts) error {
 	scripts := migrationscripts.Scripts(migrationscripts.Context{DB: pool, Config: cfg, Logger: logger})
+	names := make([]string, 0, len(project.Scripts))
+	for name, script := range project.Scripts {
+		if script != nil {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	// The project scripts run with the container of the loaded application.
+	var app *loaders.MedusaApp
+	defer func() {
+		if app != nil {
+			app.Shutdown()
+		}
+	}()
+	for _, name := range names {
+		script := project.Scripts[name]
+		scripts = append(scripts, frameworkmigrations.Script{Name: name, Run: func(ctx context.Context) error {
+			return script(ctx, typescommon.ExecArgs{Container: app.Container})
+		}})
+	}
 	pending, err := frameworkmigrations.GetPendingScripts(ctx, pool, scripts)
 	if err != nil {
 		return err
+	}
+	if projectScriptPending(pending, project.Scripts) {
+		appOpts := project.App
+		appOpts.SkipAdmin = true
+		appOpts.SkipDefaults = true
+		if app, err = loaders.InitializeWithOptions(ctx, cfg, appOpts); err != nil {
+			return err
+		}
+		// the subscribers of the events the scripts emitted (the search
+		// indexes, for example) finish before the application stops
+		defer waitForSubscribers(app)
 	}
 	if len(pending) == 0 {
 		logger.Info("No pending migration scripts to execute")
@@ -240,6 +293,22 @@ func runMigrationScripts(ctx context.Context, pool *pgxpool.Pool, cfg config.Con
 	terminalSeparator()
 	logger.Info("Migration scripts completed")
 	return nil
+}
+
+func projectScriptPending(pending []string, scripts map[string]typescommon.ExecScript) bool {
+	for _, name := range pending {
+		if scripts[name] != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// waitForSubscribers waits for the event subscribers still running.
+func waitForSubscribers(app *loaders.MedusaApp) {
+	if bus, ok := app.Container.Resolve(utilsmodulessdk.EVENT_BUS).(interface{ Wait() }); ok {
+		bus.Wait()
+	}
 }
 
 // RunModuleLoaders runs the loaders of the enabled modules in configuration

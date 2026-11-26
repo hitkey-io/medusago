@@ -303,6 +303,10 @@ type Options struct {
 	// SkipAdmin does not register the admin dashboard (like
 	// skipLoadingEntryPoints for `medusa exec`).
 	SkipAdmin bool
+	// SkipDefaults does not run createDefaultsWorkflow: the application is
+	// loaded like MedusaAppLoader().load() of `db:migrate:scripts`, which
+	// leaves the default store and sales channel to the first start.
+	SkipDefaults bool
 	// OnLoad runs after the application is loaded, before it serves
 	// requests: the hook of a project to register its own routes,
 	// subscribers or container entries.
@@ -416,9 +420,11 @@ func InitializeWithOptions(ctx context.Context, cfg config.ConfigModule, opts Op
 	}
 	// loaders/index.ts: createDefaultsWorkflow runs at every start, before
 	// the modules' onApplicationStart hooks.
-	if _, err := defaultsworkflows.CreateDefaultsWorkflow.Run(ctx, c, nil); err != nil {
-		pool.Close()
-		return nil, err
+	if !opts.SkipDefaults {
+		if _, err := defaultsworkflows.CreateDefaultsWorkflow.Run(ctx, c, nil); err != nil {
+			pool.Close()
+			return nil, err
+		}
 	}
 	// MedusaApp onApplicationStart: the modules' hooks (the index module
 	// creates its partitions and synchronises the changed entities).
