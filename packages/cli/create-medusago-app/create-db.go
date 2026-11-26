@@ -85,7 +85,7 @@ func getDbClientAndCredentials(ctx context.Context, dbName, dbURL string, verbos
 		logMessage("\nCouldn't connect to PostgreSQL with the default credentials (user \"postgres\" without a password).\nMedusa needs to connect to your PostgreSQL server to create the database of your project, so please enter your PostgreSQL credentials below.\n", "info")
 		d.user = promptRequired("Enter your Postgres username", "postgres")
 		d.password = promptPassword("Enter your Postgres password")
-		d.dbName = promptRequired("Enter the name of the database to create for your Medusa project", dbName)
+		d.dbName = promptRequired("Enter the name of the database to create for your MedusaGo project", dbName)
 		conn, err = postgresClient(ctx, d.user, d.password, d.host, d.port, "postgres")
 		if err != nil {
 			conn, err = postgresClient(ctx, d.user, d.password, d.host, d.port, "")

@@ -190,15 +190,15 @@ func (p *projectCreator) handleError(err error) {
 func (p *projectCreator) showSuccessMessage() {
 	nl := "\n"
 	command := "go run . develop"
-	msg := fmt.Sprintf("Change to the `%s` directory to explore your Medusa project.%s%sStart your Medusa application again with the following command:%s%s%s%s",
+	msg := fmt.Sprintf("Change to the `%s` directory to explore your MedusaGo project.%s%sStart your MedusaGo application again with the following command:%s%s%s%s",
 		p.projectName, nl, nl, nl, nl, "cd apps/backend && "+command, nl+nl)
 	if p.inviteToken != "" {
-		msg += fmt.Sprintf("After you start the Medusa application, you can create an admin user with the URL http://localhost:9000/app/invite?token=%s&first_run=true%s", p.inviteToken, nl+nl)
+		msg += fmt.Sprintf("After you start the MedusaGo application, you can create an admin user with the URL http://localhost:9000/app/invite?token=%s&first_run=true%s", p.inviteToken, nl+nl)
 	}
 	if p.nextjsDirectory != "" {
 		msg += fmt.Sprintf("The storefront is available in the `%s` directory. Change to that directory and start it with the following command:%s%s%s", p.nextjsDirectory, nl+nl, storefrontCommand(p.options.PackageManager, "dev"), nl+nl)
 	}
-	msg += "Check out the MedusaGo documentation to start your development:" + nl + nl + "https://github.com/hitkey-io/medusago" + nl + nl +
+	msg += "Check out the MedusaGo documentation to start your development:" + nl + nl + "https://medusago.hitkey.io/learn/" + nl + nl +
 		"Star us on GitHub if you like what we're building:" + nl + nl + "https://github.com/hitkey-io/medusago/stargazers"
 	fmt.Println(box(msg, ""))
 }
