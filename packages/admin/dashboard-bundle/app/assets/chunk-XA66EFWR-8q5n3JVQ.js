@@ -1,0 +1,1 @@
+import{Zn as e}from"./index-Cuou2zrk.js";var t=e(`product`,`*categories,*shipping_profile,-variants`);export{t};
