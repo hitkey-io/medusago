@@ -11,6 +11,7 @@ import (
 )
 
 type resetTokenConsumer interface {
+	Internal(className string) *utilsmodulessdk.InternalService
 	ConsumePasswordResetToken(ctx context.Context, jti, provider, entityID string) (*dal.Record, error)
 	ListBySuffix(ctx context.Context, suffix string, filters *dal.Record, config utilsmodulessdk.FindConfig) ([]*dal.Record, error)
 }
@@ -55,16 +56,33 @@ func ValidateToken() medusahttp.MiddlewareFunction {
 		}
 		identity := identities[0]
 		authIdentityID, _ := identity.Get("auth_identity_id")
-		actorID, _ := identity.Get("entity_id")
+		providerEntityID, _ := identity.Get("entity_id")
 		userMetadata, _ := identity.Get("user_metadata")
 		if userMetadata == nil {
 			userMetadata = dal.NewRecord()
 		}
+		authIdentity, err := svc.Internal("AuthIdentity").Retrieve(req.Ctx(), authIdentityID, utilsmodulessdk.FindConfig{Select: []string{"app_metadata"}})
+		if err != nil {
+			next(err)
+			return nil
+		}
+		appMetadata, _ := authIdentity.Get("app_metadata")
+		if appMetadata == nil {
+			appMetadata = dal.NewRecord()
+		}
+		// empty when the identity has no actor of this type yet
+		actorID := ""
+		if am, ok := appMetadata.(*dal.Record); ok {
+			if v, _ := am.Get(actorType + "_id"); v != nil {
+				actorID, _ = v.(string)
+			}
+		}
+		req.ResetPasswordEntityID, _ = providerEntityID.(string)
 		ac := dal.NewRecord()
 		ac.Set("actor_type", actorType)
 		ac.Set("auth_identity_id", authIdentityID)
 		ac.Set("actor_id", actorID)
-		ac.Set("app_metadata", dal.NewRecord())
+		ac.Set("app_metadata", appMetadata)
 		ac.Set("user_metadata", userMetadata)
 		req.AuthContext = ac
 		next(nil)

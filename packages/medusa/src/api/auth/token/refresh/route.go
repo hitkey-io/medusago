@@ -18,11 +18,15 @@ func POST(req *medusahttp.MedusaRequest, res *medusahttp.MedusaResponse) error {
 		return common.NewMedusaError(common.MedusaErrorTypes.UNAUTHORIZED, "The auth provider is not set while refreshing token")
 	}
 	identityID := req.AuthString("auth_identity_id")
+	identity, err := service.Internal("AuthIdentity").Retrieve(req.Ctx(), identityID, utilsmodulessdk.FindConfig{Relations: []string{"provider_identities"}})
+	if err != nil {
+		return err
+	}
+	// a password reset invalidates the tokens issued before it
+	if err := authutils.ValidateTokenIssuedAfterCredentialsUpdate(req.Ctx(), service, req.AuthContext, identity, provider); err != nil {
+		return err
+	}
 	if req.AuthString("actor_id") != "" {
-		identity, err := service.Internal("AuthIdentity").Retrieve(req.Ctx(), identityID, utilsmodulessdk.FindConfig{Relations: []string{"provider_identities"}})
-		if err != nil {
-			return err
-		}
 		mfa, _ := req.AuthContext.Get("mfa_enabled")
 		mfaEnabled, _ := mfa.(bool)
 		completed, _ := req.AuthContext.Get("mfa_challenge_completed_at")

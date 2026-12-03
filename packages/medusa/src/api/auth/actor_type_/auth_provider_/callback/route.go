@@ -2,12 +2,12 @@
 package callback
 
 import (
+	authsteps "github.com/hitkey-io/medusago/packages/core/core-flows/src/auth/steps"
+	authworkflows "github.com/hitkey-io/medusago/packages/core/core-flows/src/auth/workflows"
 	medusahttp "github.com/hitkey-io/medusago/packages/core/framework/src/http"
 	"github.com/hitkey-io/medusago/packages/core/utils/src/common"
-	utilsmodulessdk "github.com/hitkey-io/medusago/packages/core/utils/src/modules-sdk"
 	authprovider "github.com/hitkey-io/medusago/packages/medusa/src/api/auth/actor_type_/auth_provider_"
 	authutils "github.com/hitkey-io/medusago/packages/medusa/src/api/auth/utils"
-	"github.com/hitkey-io/medusago/packages/modules/auth/src/services"
 )
 
 // GET mirrors GET: the provider validates the callback (the input carries
@@ -15,11 +15,16 @@ import (
 func GET(req *medusahttp.MedusaRequest, res *medusahttp.MedusaResponse) error {
 	actorType := req.Params["actor_type"]
 	provider := req.Params["auth_provider"]
-	service := req.Scope.Resolve(utilsmodulessdk.AUTH).(*services.AuthModuleService)
 	requiresActorAssociation := authutils.IsActorAssociationRequired(authutils.ConfigOf(req.Scope), provider)
 	in := authprovider.AuthenticationInputFrom(req)
 	in.ActorType = ""
-	result := service.ValidateCallback(req.Ctx(), provider, in)
+	result, err := authworkflows.ValidateAuthCallbackWorkflow.Run(req.Ctx(), req.Scope, authworkflows.ValidateAuthCallbackWorkflowInput{
+		ValidateAuthCallbackStepInput: authsteps.ValidateAuthCallbackStepInput{AuthProvider: provider, AuthData: in},
+		ActorType:                     actorType,
+	})
+	if err != nil {
+		return err
+	}
 	if result.Success && result.AuthIdentity != nil {
 		associated := true
 		if requiresActorAssociation {

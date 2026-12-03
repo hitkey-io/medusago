@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"log/slog"
+	"time"
 
 	authtypes "github.com/hitkey-io/medusago/packages/core/types/src/auth"
 	"github.com/hitkey-io/medusago/packages/core/utils/src/common"
@@ -94,6 +95,7 @@ func (s *EmailPassAuthService) Update(ctx context.Context, data *dal.Record, svc
 		}
 	}
 	meta.Set("password", hash)
+	meta.Set("password_updated_at", dal.FormatJSDate(dal.Now()))
 	upd := dal.NewRecord()
 	upd.Set("provider_metadata", meta)
 	identity, err = svc.Update(ctx, entityID, upd)
@@ -101,6 +103,29 @@ func (s *EmailPassAuthService) Update(ctx context.Context, data *dal.Record, svc
 		return authtypes.AuthenticationResponse{Error: err.Error()}, nil
 	}
 	return authtypes.AuthenticationResponse{Success: true, AuthIdentity: sanitize(identity)}, nil
+}
+
+// GetCredentialsUpdatedAt mirrors getCredentialsUpdatedAt: when the
+// password of the provider identity was last updated (nil: never).
+func (s *EmailPassAuthService) GetCredentialsUpdatedAt(providerIdentity *dal.Record) *time.Time {
+	if providerIdentity == nil {
+		return nil
+	}
+	pm, _ := providerIdentity.Get("provider_metadata")
+	meta, _ := pm.(*dal.Record)
+	if meta == nil {
+		return nil
+	}
+	v, _ := meta.Get("password_updated_at")
+	str, ok := v.(string)
+	if !ok {
+		return nil
+	}
+	t, ok := common.ParseJSDate(str)
+	if !ok {
+		return nil
+	}
+	return &t
 }
 
 // Authenticate mirrors authenticate.

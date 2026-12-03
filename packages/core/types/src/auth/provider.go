@@ -3,6 +3,7 @@ package auth
 
 import (
 	"context"
+	"time"
 
 	"github.com/hitkey-io/medusago/packages/core/utils/src/dal"
 )
@@ -36,6 +37,11 @@ type AuthenticationResponse struct {
 	Error        string
 	Location     string
 	MfaChallenge *dal.Record
+	// ProviderData is what the provider received from a third party while
+	// authenticating, keyed by the call that returned it (the Github
+	// provider sets "token" and "user", Google and OIDC "token" and
+	// "claims"). It is secret and never sent to the client.
+	ProviderData *dal.Record
 }
 
 // CreateAuthIdentityInput is the input of AuthIdentityProviderService.Create.
@@ -54,6 +60,15 @@ type AuthIdentityProviderService interface {
 	SetState(ctx context.Context, key string, value *dal.Record, ttlSeconds int) error
 	// GetState returns and consumes a stored state (nil: none).
 	GetState(ctx context.Context, key string) (*dal.Record, error)
+}
+
+// CredentialsUpdatedAtProvider is implemented by the providers that track
+// when the credentials of a provider identity, such as its password, were
+// last updated (getCredentialsUpdatedAt). Tokens issued before that date
+// can't be refreshed or used to complete an MFA challenge. A nil result
+// means the credentials were never updated.
+type CredentialsUpdatedAtProvider interface {
+	GetCredentialsUpdatedAt(providerIdentity *dal.Record) *time.Time
 }
 
 // AuthProvider mirrors IAuthProvider (AbstractAuthModuleProvider).

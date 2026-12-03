@@ -1,0 +1,75 @@
+package utils
+
+import (
+	"context"
+	"time"
+
+	"github.com/hitkey-io/medusago/packages/core/utils/src/common"
+	"github.com/hitkey-io/medusago/packages/core/utils/src/dal"
+)
+
+// credentialsUpdatedAtService is the part of the auth module the check uses.
+type credentialsUpdatedAtService interface {
+	GetCredentialsUpdatedAt(ctx context.Context, provider string, providerIdentity *dal.Record) *time.Time
+}
+
+// ValidateTokenIssuedAfterCredentialsUpdate mirrors
+// validateTokenIssuedAfterCredentialsUpdate: it fails when the token was
+// issued before the credentials of the auth identity were last updated in its
+// provider, so that a password reset invalidates earlier tokens. authContext
+// carries the token's iat (seconds since the epoch).
+func ValidateTokenIssuedAfterCredentialsUpdate(ctx context.Context, authService credentialsUpdatedAtService, authContext *dal.Record, authIdentity *dal.Record, authProvider string) error {
+	if authProvider == "" || authIdentity == nil {
+		return nil
+	}
+	var providerIdentity *dal.Record
+	identities, _ := authIdentity.Get("provider_identities")
+	switch list := identities.(type) {
+	case []*dal.Record:
+		for _, pi := range list {
+			if p, _ := pi.Get("provider"); p == authProvider {
+				providerIdentity = pi
+				break
+			}
+		}
+	case []any:
+		for _, x := range list {
+			if pi, ok := x.(*dal.Record); ok {
+				if p, _ := pi.Get("provider"); p == authProvider {
+					providerIdentity = pi
+					break
+				}
+			}
+		}
+	}
+	if providerIdentity == nil {
+		return nil
+	}
+
+	updatedAt := authService.GetCredentialsUpdatedAt(ctx, authProvider, providerIdentity)
+	if updatedAt == nil {
+		return nil
+	}
+
+	iat, ok := numberOf(authContext, "iat")
+	if !ok || iat < float64(updatedAt.Unix()) {
+		return common.NewMedusaError(common.MedusaErrorTypes.UNAUTHORIZED, "The token was issued before the credentials were updated")
+	}
+	return nil
+}
+
+func numberOf(r *dal.Record, key string) (float64, bool) {
+	if r == nil {
+		return 0, false
+	}
+	v, _ := r.Get(key)
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	}
+	return 0, false
+}

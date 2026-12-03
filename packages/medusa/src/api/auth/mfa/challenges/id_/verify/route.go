@@ -46,6 +46,10 @@ func POST(req *medusahttp.MedusaRequest, res *medusahttp.MedusaResponse) error {
 	if authProvider == "" {
 		authProvider, _ = challengeProvider.(string)
 	}
+	// a password reset invalidates the tokens issued before it
+	if err := authutils.ValidateTokenIssuedAfterCredentialsUpdate(req.Ctx(), svc, req.AuthContext, identity, authProvider); err != nil {
+		return err
+	}
 	enabled := true
 	completed, _ := challenge.Get("completed_at")
 	token, err := authutils.GenerateJwtTokenForAuthIdentity(req.Ctx(), req.Scope, authutils.TokenInput{AuthIdentity: identity, ActorType: actorType, AuthProvider: authProvider, MfaEnabled: &enabled, MfaChallengeCompletedAt: completed})

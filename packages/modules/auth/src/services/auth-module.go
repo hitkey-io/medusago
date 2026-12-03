@@ -4,6 +4,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"time"
 
 	authtypes "github.com/hitkey-io/medusago/packages/core/types/src/auth"
 	cachetypes "github.com/hitkey-io/medusago/packages/core/types/src/cache"
@@ -188,7 +189,23 @@ func (s *AuthModuleService) applyMfaRequirement(ctx context.Context, res authtyp
 	if err != nil {
 		return res, err
 	}
-	return authtypes.AuthenticationResponse{Success: true, MfaChallenge: challenge, AuthIdentity: res.AuthIdentity}, nil
+	return authtypes.AuthenticationResponse{Success: true, MfaChallenge: challenge, AuthIdentity: res.AuthIdentity, ProviderData: res.ProviderData}, nil
+}
+
+// GetCredentialsUpdatedAt mirrors getCredentialsUpdatedAt: when the
+// credentials of the provider identity were last updated, from the provider
+// (nil when the provider isn't registered, doesn't track it, or the
+// credentials were never updated).
+func (s *AuthModuleService) GetCredentialsUpdatedAt(ctx context.Context, provider string, providerIdentity *dal.Record) *time.Time {
+	p, ok := s.providers[provider]
+	if !ok {
+		return nil
+	}
+	tracker, ok := p.(authtypes.CredentialsUpdatedAtProvider)
+	if !ok {
+		return nil
+	}
+	return tracker.GetCredentialsUpdatedAt(providerIdentity)
 }
 
 // identityService mirrors getAuthIdentityProviderService.

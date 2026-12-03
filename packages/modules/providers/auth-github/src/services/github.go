@@ -27,7 +27,10 @@ type GithubAuthService struct {
 	clientID     any
 	clientSecret any
 	callbackURL  any
-	logger       *slog.Logger
+	// storeTokens is false only when the option storeTokens is explicitly
+	// false: the tokens are then not kept in provider_metadata.
+	storeTokens bool
+	logger      *slog.Logger
 }
 
 // ValidateOptions mirrors validateOptions.
@@ -50,7 +53,8 @@ func NewGithubAuthService(options map[string]any, logger *slog.Logger) (*GithubA
 	if err := ValidateOptions(options); err != nil {
 		return nil, err
 	}
-	return &GithubAuthService{clientID: options["clientId"], clientSecret: options["clientSecret"], callbackURL: options["callbackUrl"], logger: logger}, nil
+	storeTokens := options["storeTokens"] != false
+	return &GithubAuthService{clientID: options["clientId"], clientSecret: options["clientSecret"], callbackURL: options["callbackUrl"], storeTokens: storeTokens, logger: logger}, nil
 }
 
 func (s *GithubAuthService) Identifier() string  { return Identifier }
@@ -177,42 +181,47 @@ func (s *GithubAuthService) exchangeAndUpsert(ctx context.Context, params string
 	providerMetadata.Set("access_token_expires_at", accessExpires)
 	providerMetadata.Set("refresh_token_expires_at", refreshExpires)
 
-	// upsert_'s { success: false, error } is reduced to { success,
-	// authIdentity } by validateCallback.
-	identity, success, err := s.upsert(ctx, providerMetadata, svc)
+	identity, user, success, errMsg, err := s.upsert(ctx, providerMetadata, svc)
 	if err != nil {
 		return authtypes.AuthenticationResponse{}, err
 	}
-	return authtypes.AuthenticationResponse{Success: success, AuthIdentity: identity}, nil
+	if !success {
+		return authtypes.AuthenticationResponse{Error: errMsg}, nil
+	}
+	providerData := dal.NewRecord()
+	providerData.Set("token", response)
+	providerData.Set("user", user)
+	return authtypes.AuthenticationResponse{Success: true, AuthIdentity: identity, ProviderData: providerData}, nil
 }
 
-// upsert mirrors upsert_ (errors it returns as { success: false, error }
-// are dropped by the caller, thrown ones are returned).
-func (s *GithubAuthService) upsert(ctx context.Context, providerMetadata *dal.Record, svc authtypes.AuthIdentityProviderService) (*dal.Record, bool, error) {
+// upsert mirrors upsert_: the auth identity and the user GitHub returned. A
+// { success: false, error } result is returned as success false with its
+// message, thrown errors as err.
+func (s *GithubAuthService) upsert(ctx context.Context, providerMetadata *dal.Record, svc authtypes.AuthIdentityProviderService) (identity *dal.Record, githubUser any, success bool, errMsg string, err error) {
 	token, ok := providerMetadata.Get("access_token")
 	if !truthy(token, ok) {
-		return nil, false, nil
+		return nil, nil, false, "No access token found", nil
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/user", nil)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, "", err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+jsString(token, true))
 	r, err := fetch(req)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, "", err
 	}
 	user, err := r.json()
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, "", err
 	}
 	id, idok, err := readProperty(user, true, "id")
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, "", err
 	}
 	if !idok || id == nil {
-		return nil, false, fmt.Errorf("Cannot read properties of %s (reading 'toString')", jsString(id, idok))
+		return nil, nil, false, "", fmt.Errorf("Cannot read properties of %s (reading 'toString')", jsString(id, idok))
 	}
 	entityID := jsString(id, true)
 	userMetadata := dal.NewRecord()
@@ -227,22 +236,29 @@ func (s *GithubAuthService) upsert(ctx context.Context, providerMetadata *dal.Re
 	}
 	userMetadata.Set("two_factor_authentication", tfa)
 
+	// Without stored tokens, the metadata is cleared, so a login also removes
+	// tokens stored before the option was turned off.
+	storedMetadata := providerMetadata
+	if !s.storeTokens {
+		storedMetadata = dal.NewRecord()
+	}
+
 	data := dal.NewRecord()
-	data.Set("provider_metadata", providerMetadata)
+	data.Set("provider_metadata", storedMetadata)
 	data.Set("user_metadata", userMetadata)
-	identity, err := svc.Update(ctx, entityID, data)
+	identity, err = svc.Update(ctx, entityID, data)
 	if err != nil {
 		var me *common.MedusaError
 		if errors.As(err, &me) && me.Type == common.MedusaErrorTypes.NOT_FOUND {
-			created, cerr := svc.Create(ctx, authtypes.CreateAuthIdentityInput{EntityID: entityID, UserMetadata: userMetadata, ProviderMetadata: providerMetadata})
+			created, cerr := svc.Create(ctx, authtypes.CreateAuthIdentityInput{EntityID: entityID, UserMetadata: userMetadata, ProviderMetadata: storedMetadata})
 			if cerr != nil {
-				return nil, false, cerr
+				return nil, nil, false, "", cerr
 			}
-			return created, true, nil
+			return created, user, true, "", nil
 		}
-		return nil, false, nil
+		return nil, nil, false, err.Error(), nil
 	}
-	return identity, true, nil
+	return identity, user, true, "", nil
 }
 
 func (s *GithubAuthService) getRedirect(clientID, callbackURL, stateKey string) authtypes.AuthenticationResponse {

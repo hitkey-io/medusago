@@ -25,11 +25,8 @@ func POST(req *medusahttp.MedusaRequest, res *medusahttp.MedusaResponse) error {
 			data.Set(k, v)
 		}
 	}
-	var actorID any
-	if req.AuthContext != nil {
-		actorID, _ = req.AuthContext.Get("actor_id")
-	}
-	data.Set("entity_id", actorID)
+	// the identity the validated reset-password token was issued for
+	data.Set("entity_id", req.ResetPasswordEntityID)
 	r := svc.UpdateProvider(req.Ctx(), req.Params["auth_provider"], data)
 	if r.Success && r.AuthIdentity != nil {
 		out := dal.NewRecord()

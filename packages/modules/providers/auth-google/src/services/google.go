@@ -162,30 +162,36 @@ func (s *GoogleAuthService) exchangeAndVerify(ctx context.Context, params string
 	if err != nil {
 		return authtypes.AuthenticationResponse{}, err
 	}
-	// verify_'s { success: false, error } is reduced to { success,
-	// authIdentity } by validateCallback.
-	identity, success, err := s.verify(ctx, idToken, ok, svc)
+	identity, claims, success, errMsg, err := s.verify(ctx, idToken, ok, svc)
 	if err != nil {
 		return authtypes.AuthenticationResponse{}, err
 	}
-	return authtypes.AuthenticationResponse{Success: success, AuthIdentity: identity}, nil
+	if !success {
+		return authtypes.AuthenticationResponse{Error: errMsg}, nil
+	}
+	providerData := dal.NewRecord()
+	providerData.Set("token", response)
+	providerData.Set("claims", claims)
+	return authtypes.AuthenticationResponse{Success: true, AuthIdentity: identity, ProviderData: providerData}, nil
 }
 
-// verify mirrors verify_.
-func (s *GoogleAuthService) verify(ctx context.Context, idToken any, defined bool, svc authtypes.AuthIdentityProviderService) (*dal.Record, bool, error) {
+// verify mirrors verify_: the auth identity and the claims of the ID token.
+// A { success: false, error } result is returned as success false with its
+// message, thrown errors as err.
+func (s *GoogleAuthService) verify(ctx context.Context, idToken any, defined bool, svc authtypes.AuthIdentityProviderService) (identity *dal.Record, claims *dal.Record, success bool, errMsg string, err error) {
 	if !truthy(idToken, defined) {
-		return nil, false, nil
+		return nil, nil, false, "No ID found", nil
 	}
 	payload, err := verifyIDToken(ctx, idToken, defined, s.jwks, jsString(s.clientID, true), googleIssuers)
 	if err != nil {
-		return nil, false, common.NewMedusaError(common.MedusaErrorTypes.UNAUTHORIZED, "Could not verify Google id_token: "+err.Error())
+		return nil, nil, false, "", common.NewMedusaError(common.MedusaErrorTypes.UNAUTHORIZED, "Could not verify Google id_token: "+err.Error())
 	}
 	if v, ok := payload.Get("email_verified"); !truthy(v, ok) {
-		return nil, false, common.NewMedusaError(common.MedusaErrorTypes.INVALID_DATA, "Email not verified, cannot proceed with authentication")
+		return nil, nil, false, "", common.NewMedusaError(common.MedusaErrorTypes.INVALID_DATA, "Email not verified, cannot proceed with authentication")
 	}
 	sub, ok := payload.Get("sub")
 	if !truthy(sub, ok) {
-		return nil, false, common.NewMedusaError(common.MedusaErrorTypes.INVALID_DATA, "id_token is missing 'sub' claim")
+		return nil, nil, false, "", common.NewMedusaError(common.MedusaErrorTypes.INVALID_DATA, "id_token is missing 'sub' claim")
 	}
 	entityID := jsString(sub, true)
 	userMetadata := dal.NewRecord()
@@ -194,17 +200,17 @@ func (s *GoogleAuthService) verify(ctx context.Context, idToken any, defined boo
 			userMetadata.Set(k, v)
 		}
 	}
-	identity, err := svc.Retrieve(ctx, entityID)
+	identity, err = svc.Retrieve(ctx, entityID)
 	if err != nil {
 		var me *common.MedusaError
 		if errors.As(err, &me) && me.Type == common.MedusaErrorTypes.NOT_FOUND {
 			created, cerr := svc.Create(ctx, authtypes.CreateAuthIdentityInput{EntityID: entityID, UserMetadata: userMetadata})
 			if cerr != nil {
-				return nil, false, cerr
+				return nil, nil, false, "", cerr
 			}
-			return created, true, nil
+			return created, payload, true, "", nil
 		}
-		return nil, false, nil
+		return nil, nil, false, err.Error(), nil
 	}
-	return identity, true, nil
+	return identity, payload, true, "", nil
 }

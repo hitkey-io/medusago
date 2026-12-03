@@ -51,6 +51,10 @@ type MedusaRequest struct {
 	Session *Session
 	// AuthContext is the verified auth context (JWT payload or session).
 	AuthContext *dal.Record
+	// ResetPasswordEntityID mirrors req.reset_password_entity_id: the entity
+	// id (such as an email) a validated reset-password token was issued
+	// for. AuthContext names the actor instead.
+	ResetPasswordEntityID string
 
 	ValidatedBody  any
 	ValidatedQuery *dal.Record
