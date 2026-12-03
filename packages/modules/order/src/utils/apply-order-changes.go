@@ -149,7 +149,7 @@ func ApplyChangesToOrder(orders []*dal.Record, actionsMap map[string][]*dal.Reco
 				if isNew {
 					for _, a := range records(get(sm, "actions")) {
 						if get(a, "action") == ShippingAdd && truthy(get(a, "reference_id")) {
-							associated = a
+							associated = get(a, "reference_id")
 							break
 						}
 					}
