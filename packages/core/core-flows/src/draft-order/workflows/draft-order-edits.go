@@ -111,7 +111,7 @@ var ComputeDraftOrderAdjustmentsWorkflow = composer.CreateWorkflow("compute-draf
 		}
 		toDelete := []any{}
 		for _, a := range recs(g(orderChange, "actions")) {
-			if g(a, "action") == "ITEM_ADJUSTMENTS_REPLACE" {
+			if act := g(a, "action"); act == "ITEM_ADJUSTMENTS_REPLACE" || act == "SHIPPING_ADJUSTMENTS_REPLACE" {
 				toDelete = append(toDelete, g(a, "id"))
 			}
 		}
@@ -124,12 +124,12 @@ var ComputeDraftOrderAdjustmentsWorkflow = composer.CreateWorkflow("compute-draf
 		if err != nil {
 			return nil, err
 		}
-		replaceAction := func(item *dal.Record, adjustments []any) *dal.Record {
+		replaceAction := func(actionType string, item *dal.Record, adjustments []any) *dal.Record {
 			a := dal.NewRecord()
 			a.Set("order_id", g(order, "id"))
 			a.Set("order_change_id", g(orderChange, "id"))
 			a.Set("version", g(orderChange, "version"))
-			a.Set("action", "ITEM_ADJUSTMENTS_REPLACE")
+			a.Set("action", actionType)
 			d := dal.NewRecord()
 			d.Set("reference_id", g(item, "id"))
 			d.Set("adjustments", adjustments)
@@ -140,7 +140,10 @@ var ComputeDraftOrderAdjustmentsWorkflow = composer.CreateWorkflow("compute-draf
 		if isList && len(promotions) == 0 {
 			actions := []*dal.Record{}
 			for _, item := range recs(g(previewed, "items")) {
-				actions = append(actions, replaceAction(item, []any{}))
+				actions = append(actions, replaceAction("ITEM_ADJUSTMENTS_REPLACE", item, []any{}))
+			}
+			for _, shippingMethod := range recs(g(previewed, "shipping_methods")) {
+				actions = append(actions, replaceAction("SHIPPING_ADJUSTMENTS_REPLACE", shippingMethod, []any{}))
 			}
 			if _, err := orderworkflows.CreateOrderChangeActionsWorkflow.RunAsStepNamed(e, "order-change-action-adjustments-input-remove", actions); err != nil {
 				return nil, err
@@ -167,7 +170,16 @@ var ComputeDraftOrderAdjustmentsWorkflow = composer.CreateWorkflow("compute-draf
 						adjustments = append(adjustments, adj)
 					}
 				}
-				changeActions = append(changeActions, replaceAction(item, adjustments))
+				changeActions = append(changeActions, replaceAction("ITEM_ADJUSTMENTS_REPLACE", item, adjustments))
+			}
+			for _, shippingMethod := range recs(g(previewed, "shipping_methods")) {
+				adjustments := []any{}
+				for _, adj := range prepared.ShippingMethodAdjustmentsToCreate {
+					if g(adj, "shipping_method_id") == g(shippingMethod, "id") {
+						adjustments = append(adjustments, adj)
+					}
+				}
+				changeActions = append(changeActions, replaceAction("SHIPPING_ADJUSTMENTS_REPLACE", shippingMethod, adjustments))
 			}
 			if _, err := orderworkflows.CreateOrderChangeActionsWorkflow.RunAsStepNamed(e, "order-change-action-adjustments-input", changeActions); err != nil {
 				return nil, err
