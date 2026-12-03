@@ -39,7 +39,11 @@ const enterprisePaths = fs
   .map((l) => l.match(/^- `(.*)`$/)?.[1])
   .filter(Boolean)
 
+// The RBAC link definitions are Enterprise material even when
+// ENTERPRISE-LICENSE.md does not list them (v2.23.1 lists only the rbac
+// module package).
 const isEnterprise = (rel) =>
+  /rbac/i.test(rel) ||
   enterprisePaths.some((p) => `${PKG}/src/definitions/${rel}.ts` === p || `${PKG}/src/definitions/${rel}`.startsWith(p.replace(/\/$/, "") + "/"))
 
 const goIdent = (name) => name.replace(/[^A-Za-z0-9_]/g, "")

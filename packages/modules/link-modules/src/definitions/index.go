@@ -12,8 +12,6 @@ var All = []*joiner.ModuleJoinerConfig{
 	CustomerAccountHolder,
 	LocationFulfillmentProvider,
 	LocationFulfillmentSet,
-	InviteRbacRole,
-	InviteRbacRoleAssignment,
 	OrderCart,
 	OrderFulfillment,
 	OrderPaymentCollection,
@@ -27,6 +25,4 @@ var All = []*joiner.ModuleJoinerConfig{
 	RegionPaymentProvider,
 	SalesChannelLocation,
 	ShippingOptionPriceSet,
-	UserRbacRole,
-	UserRbacRoleAssignment,
 }
