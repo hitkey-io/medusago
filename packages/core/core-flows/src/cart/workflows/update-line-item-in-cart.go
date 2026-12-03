@@ -1,6 +1,8 @@
 package workflows
 
 import (
+	"fmt"
+
 	"github.com/hitkey-io/medusago/packages/core/core-flows/src/cart/steps"
 	. "github.com/hitkey-io/medusago/packages/core/core-flows/src/cart/utils"
 	commonsteps "github.com/hitkey-io/medusago/packages/core/core-flows/src/common/steps"
@@ -277,10 +279,45 @@ var deleteLineItemsStep = composer.CreateStep("delete-line-items",
 		return err
 	})
 
+// validateLineItemsInCartStep mirrors validateLineItemsInCartStep (line-item/steps): the line items must
+// belong to the cart.
+var validateLineItemsInCartStep = composer.CreateStep("validate-line-items-in-cart",
+	func(ctx composer.StepExecutionContext, in struct {
+		CartID string
+		IDs    []any
+	}) (composer.StepResponse[any], error) {
+		if len(in.IDs) == 0 {
+			return composer.NewStepResponse[any](nil), nil
+		}
+		f := dal.NewRecord()
+		f.Set("id", in.IDs)
+		f.Set("cart_id", in.CartID)
+		items, err := steps.CartOf(ctx.Container).Internal("LineItem").List(ctx.Context, f, utilsmodulessdk.FindConfig{Select: []string{"id"}})
+		if err != nil {
+			return composer.StepResponse[any]{}, err
+		}
+		found := map[string]bool{}
+		for _, item := range items {
+			found[Str(item, "id")] = true
+		}
+		for _, id := range in.IDs {
+			if !found[fmt.Sprint(id)] {
+				return composer.StepResponse[any]{}, common.NewMedusaError(common.MedusaErrorTypes.NOT_FOUND, "Line item with id: "+fmt.Sprint(id)+" was not found")
+			}
+		}
+		return composer.NewStepResponse[any](nil), nil
+	}, nil)
+
 // DeleteLineItemsWorkflow mirrors deleteLineItemsWorkflow (line-item/workflows).
 var DeleteLineItemsWorkflow = composer.CreateWorkflow("delete-line-items",
 	func(e *composer.Execution, in DeleteLineItemsInput) (any, error) {
 		if err := acquireLock(e, in.CartID, 2, 10); err != nil {
+			return nil, err
+		}
+		if _, err := validateLineItemsInCartStep.Run(e, struct {
+			CartID string
+			IDs    []any
+		}{in.CartID, in.IDs}); err != nil {
 			return nil, err
 		}
 		if _, err := deleteLineItemsStep.Run(e, in.IDs); err != nil {

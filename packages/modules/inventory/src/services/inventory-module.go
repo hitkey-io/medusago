@@ -256,6 +256,34 @@ func (s *InventoryModuleService) UpdateReservationItems(ctx context.Context, inp
 		if err != nil {
 			return err
 		}
+		// the levels of the previous locations carry the released quantity too
+		var previousLocations []any
+		for _, u := range input {
+			r := byID[str(u, "id")]
+			if newLoc, ok := u.Get("location_id"); ok && (newLoc == nil || fmt.Sprint(newLoc) != str(r, "location_id")) {
+				f := dal.NewRecord()
+				f.Set("inventory_item_id", get(r, "inventory_item_id"))
+				f.Set("location_id", get(r, "location_id"))
+				previousLocations = append(previousLocations, f)
+			}
+		}
+		if len(previousLocations) > 0 {
+			loaded := map[string]bool{}
+			for _, l := range levels {
+				loaded[str(l, "id")] = true
+			}
+			filter := dal.NewRecord()
+			filter.Set("$or", previousLocations)
+			previousLevels, err := s.Internal("InventoryLevel").List(ctx, filter, utilsmodulessdk.FindConfig{})
+			if err != nil {
+				return err
+			}
+			for _, l := range previousLevels {
+				if !loaded[str(l, "id")] {
+					levels = append(levels, l)
+				}
+			}
+		}
 		updates := make([]any, len(input))
 		for i, u := range input {
 			updates[i] = u

@@ -655,7 +655,7 @@ var CancelBeginOrderExchangeWorkflow = composer.CreateWorkflow("cancel-begin-ord
 		shippingToRemove := []any{}
 		for _, a := range recs(g(orderChange, "actions")) {
 			if g(a, "action") == "SHIPPING_ADD" {
-				shippingToRemove = append(shippingToRemove, g(a, "id"))
+				shippingToRemove = append(shippingToRemove, g(a, "reference_id"))
 			}
 		}
 		return nil, composer.Parallelize(

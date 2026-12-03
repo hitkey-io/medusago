@@ -7,5 +7,6 @@ var ProductVariantsCacheTags = []string{
 	// Reservations adjust inventory levels without emitting inventory level events.
 	"ReservationItem:list:*",
 	"LinkProductVariantInventoryItem:list:*",
+	"LinkProductShippingProfile:list:*",
 	"LinkSalesChannelStockLocation:list:*",
 }

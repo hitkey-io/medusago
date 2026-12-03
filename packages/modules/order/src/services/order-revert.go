@@ -90,8 +90,9 @@ func (s *OrderModuleService) setOrderVersion(ctx context.Context, orderID string
 
 // undoLastChange mirrors undoLastChange_: the changes of the current version
 // go back to their previous status (pending by default) and their actions
-// become unapplied, the versioned rows of the current version are soft
-// deleted and the order returns to the previous version.
+// become unapplied, the versioned rows of the current version (including the
+// adjustments of its items and shipping methods) are soft deleted and the
+// order returns to the previous version.
 func (s *OrderModuleService) undoLastChange(ctx context.Context, orderID string, currentVersion int, lastOrderChange *dal.Record) error {
 	changes, err := s.listVersioned(ctx, "OrderChange", orderID, currentVersion)
 	if err != nil {
@@ -128,12 +129,44 @@ func (s *OrderModuleService) undoLastChange(ctx context.Context, orderID string,
 		return err
 	}
 
-	for _, className := range []string{"OrderSummary", "OrderItem", "OrderShipping", "OrderCreditLine"} {
-		if _, err := s.softDeleteVersioned(ctx, className, orderID, currentVersion); err != nil {
-			return err
-		}
+	if _, err := s.softDeleteVersioned(ctx, "OrderSummary", orderID, currentVersion); err != nil {
+		return err
+	}
+	orderItems, err := s.softDeleteVersioned(ctx, "OrderItem", orderID, currentVersion, "item_id")
+	if err != nil {
+		return err
+	}
+	orderShippings, err := s.softDeleteVersioned(ctx, "OrderShipping", orderID, currentVersion, "shipping_method_id")
+	if err != nil {
+		return err
+	}
+	if err := s.softDeleteVersionedAdjustments(ctx, "OrderLineItemAdjustment", "item_id", pluck(orderItems, "item_id"), currentVersion); err != nil {
+		return err
+	}
+	if err := s.softDeleteVersionedAdjustments(ctx, "OrderShippingMethodAdjustment", "shipping_method_id", pluck(orderShippings, "shipping_method_id"), currentVersion); err != nil {
+		return err
+	}
+	if _, err := s.softDeleteVersioned(ctx, "OrderCreditLine", orderID, currentVersion); err != nil {
+		return err
 	}
 	return s.setOrderVersion(ctx, orderID, currentVersion-1)
+}
+
+// softDeleteVersionedAdjustments soft deletes the adjustments of the given
+// line items / shipping methods created in version.
+func (s *OrderModuleService) softDeleteVersionedAdjustments(ctx context.Context, className, key string, ids []any, version int) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	f := dal.NewRecord()
+	f.Set(key, ids)
+	f.Set("version", version)
+	rows, err := s.Internal(className).List(ctx, f, utilsmodulessdk.FindConfig{Select: []string{"id"}})
+	if err != nil || len(rows) == 0 {
+		return err
+	}
+	_, err = s.Internal(className).SoftDelete(ctx, pluck(rows, "id"))
+	return err
 }
 
 // revertLastChange mirrors revertLastChange_: everything created in the
@@ -155,24 +188,10 @@ func (s *OrderModuleService) revertLastChange(ctx context.Context, orderID strin
 		return err
 	}
 
-	adjustments := func(className, key string, ids []any) error {
-		if len(ids) == 0 {
-			return nil
-		}
-		f := dal.NewRecord()
-		f.Set(key, ids)
-		f.Set("version", currentVersion)
-		rows, err := s.Internal(className).List(ctx, f, utilsmodulessdk.FindConfig{Select: []string{"id"}})
-		if err != nil || len(rows) == 0 {
-			return err
-		}
-		_, err = s.Internal(className).SoftDelete(ctx, pluck(rows, "id"))
+	if err := s.softDeleteVersionedAdjustments(ctx, "OrderLineItemAdjustment", "item_id", pluck(orderItems, "item_id"), currentVersion); err != nil {
 		return err
 	}
-	if err := adjustments("OrderLineItemAdjustment", "item_id", pluck(orderItems, "item_id")); err != nil {
-		return err
-	}
-	if err := adjustments("OrderShippingMethodAdjustment", "shipping_method_id", pluck(orderShippings, "shipping_method_id")); err != nil {
+	if err := s.softDeleteVersionedAdjustments(ctx, "OrderShippingMethodAdjustment", "shipping_method_id", pluck(orderShippings, "shipping_method_id"), currentVersion); err != nil {
 		return err
 	}
 

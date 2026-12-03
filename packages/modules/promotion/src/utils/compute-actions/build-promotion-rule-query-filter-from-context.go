@@ -271,7 +271,7 @@ func BuildPromotionRuleQueryFilterFromContext(ctx context.Context, db dal.Querie
 
 	if len(order) == 0 {
 		return func(alias string, _ func(any) string) string {
-			return excludePromotionsWithRuleMatching(alias, func() string { return "TRUE" })
+			return excludePromotionsWithRuleMatching(alias, func() string { return "pr.operator <> 'ne'" })
 		}, true, nil
 	}
 
@@ -292,7 +292,7 @@ func BuildPromotionRuleQueryFilterFromContext(ctx context.Context, db dal.Querie
 			parts[i] = c(arg)
 		}
 		return fmt.Sprintf(`(
-    pr.attribute NOT IN (%s)
+    (pr.attribute NOT IN (%s) AND pr.operator <> 'ne')
     OR (pr.attribute IN (%s) AND (%s))
   )`, strings.Join(notIn, ","), strings.Join(in, ","), strings.Join(parts, " OR "))
 	}
