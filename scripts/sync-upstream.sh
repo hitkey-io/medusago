@@ -128,7 +128,9 @@ python3 - "$ROOT/packages/core/js-sdk/src/admin/index.ts" <<'PY'
 import re, sys
 path = sys.argv[1]
 s = open(path).read()
-s = re.sub(r"  /\*\*\n   \* @tags audit\n   \*/\n  public auditLog: AuditLog\n", "", s)
+s = re.sub(r"  /\*\*\n   \* @tags audit\n(?:   \* @since [^\n]*\n)?   \*/\n  public auditLog: AuditLog\n", "", s)
+if "auditLog" in s or "AuditLog" in s:
+    sys.exit("sync-upstream: could not prune the auditLog property of the JS SDK client")
 open(path, "w").write(s)
 PY
 # The audit log routes of the dashboard settings (their pages are pruned above; the settings
