@@ -1,8 +1,6 @@
 package workflows
 
 import (
-	"errors"
-
 	commonsteps "github.com/hitkey-io/medusago/packages/core/core-flows/src/common/steps"
 	lockingsteps "github.com/hitkey-io/medusago/packages/core/core-flows/src/locking/steps"
 	paymentsteps "github.com/hitkey-io/medusago/packages/core/core-flows/src/payment/steps"
@@ -58,17 +56,26 @@ var ProcessPaymentWorkflow = composer.CreateWorkflow(ProcessPaymentWorkflowID,
 			return nil, err
 		}
 		sessions := recs(sessionRes.Data)
-		if len(sessions) == 0 {
-			return nil, errors.New("Cannot read properties of undefined (reading 'payment_collection_id')")
+		// A session that does not exist leaves the filter undefined: it
+		// matches every row, and the result is ignored below.
+		var paymentCollectionID any
+		if len(sessions) > 0 {
+			paymentCollectionID = g(sessions[0], "payment_collection_id")
 		}
-		cartPCRes, err := graph("cart-payment-query", "cart_payment_collection", []string{"cart_id"}, kv("payment_collection_id", g(sessions[0], "payment_collection_id")), true)
+		cartPCFilters := dal.NewRecord()
+		if paymentCollectionID != nil {
+			cartPCFilters.Set("payment_collection_id", paymentCollectionID)
+		}
+		cartPCRes, err := graph("cart-payment-query", "cart_payment_collection", []string{"cart_id"}, cartPCFilters, true)
 		if err != nil {
 			return nil, err
 		}
 		cartPaymentCollection := recs(cartPCRes.Data)
-		// Without a session id the queries resolve to arbitrary rows: no cart.
+		// A webhook action without a session id, or with the id of a session
+		// that no longer exists, cannot be tied to a cart: the query above
+		// would resolve to an arbitrary one, so its result is ignored.
 		var cartID any
-		if truthy(sessionID) && len(cartPaymentCollection) > 0 {
+		if truthy(sessionID) && len(sessions) > 0 && len(cartPaymentCollection) > 0 {
 			cartID = g(cartPaymentCollection[0], "cart_id")
 		}
 		orderRes, err := graph("cart-order-query", "order_cart", []string{"id"}, kv("cart_id", cartID), false)
@@ -116,7 +123,7 @@ var ProcessPaymentWorkflow = composer.CreateWorkflow(ProcessPaymentWorkflowID,
 
 		// Without a cart, the session is authorized here; with one, the
 		// complete cart workflow authorizes it.
-		if len(cartPaymentCollection) == 0 && action == paymenttypes.ActionAuthorized && hasSession {
+		if !truthy(cartID) && action == paymenttypes.ActionAuthorized && hasSession {
 			if _, err := paymentsteps.AuthorizePaymentSessionStep.Config("authorize-payment-session", composer.StepOptions{}).
 				Run(e, paymentsteps.AuthorizePaymentSessionStepInput{ID: sid, Context: dal.NewRecord()}); err != nil {
 				return nil, err
@@ -124,7 +131,7 @@ var ProcessPaymentWorkflow = composer.CreateWorkflow(ProcessPaymentWorkflowID,
 		}
 
 		// An order created with a pending authorization gets its payment.
-		if order != nil && len(paymentData) == 0 && len(cartPaymentCollection) > 0 && action == paymenttypes.ActionAuthorized && hasSession {
+		if order != nil && len(paymentData) == 0 && truthy(cartID) && action == paymenttypes.ActionAuthorized && hasSession {
 			if _, err := paymentsteps.AuthorizePaymentSessionStep.Config("authorize-payment-session-deferred", composer.StepOptions{}).
 				Run(e, paymentsteps.AuthorizePaymentSessionStepInput{ID: sid, Context: dal.NewRecord()}); err != nil {
 				return nil, err
@@ -139,8 +146,8 @@ var ProcessPaymentWorkflow = composer.CreateWorkflow(ProcessPaymentWorkflowID,
 			}
 		}
 
-		if hasSession && len(cartPaymentCollection) > 0 && order == nil {
-			cid, _ := g(cartPaymentCollection[0], "cart_id").(string)
+		if hasSession && truthy(cartID) && order == nil {
+			cid, _ := cartID.(string)
 			if _, err := paymentsteps.CompleteCartAfterPaymentStep.Config("", composer.StepOptions{ContinueOnPermanentFailure: true}).
 				Run(e, paymentsteps.CompleteCartAfterPaymentStepInput{CartID: cid}); err != nil {
 				return nil, err
