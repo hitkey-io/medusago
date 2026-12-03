@@ -182,7 +182,6 @@ var DeleteReservationsStep = composer.CreateStep("delete-reservations",
 
 type byLineItem interface {
 	DeleteReservationItemsByLineItem(ctx context.Context, lineItemIDs []any) error
-	RestoreReservationItemsByLineItem(ctx context.Context, lineItemIDs []any) error
 }
 
 // DeleteReservationsByLineItemsStep mirrors deleteReservationsByLineItemsStep.
@@ -200,15 +199,15 @@ var DeleteReservationsByLineItemsStep = composer.CreateStep("delete-reservations
 		}); err != nil {
 			return composer.StepResponse[[]any]{}, err
 		}
-		return composer.NewStepResponse(commonsteps.RecordIDs(rows), any(compensation("ids", lineItemIDs, "inventoryItemIds", itemIDs))), nil
+		return composer.NewStepResponse(commonsteps.RecordIDs(rows), any(compensation("reservationIds", commonsteps.RecordIDs(rows), "inventoryItemIds", itemIDs))), nil
 	},
 	func(ctx composer.StepExecutionContext, data any) error {
 		r, _ := data.(*dal.Record)
-		ids := anyList(get(r, "ids"))
-		if len(ids) == 0 {
+		reservationIDs := anyList(get(r, "reservationIds"))
+		if len(reservationIDs) == 0 {
 			return nil
 		}
 		return withLock(ctx, anyList(get(r, "inventoryItemIds")), func(lctx context.Context) error {
-			return ctx.Container.Resolve(utilsmodulessdk.INVENTORY).(byLineItem).RestoreReservationItemsByLineItem(lctx, ids)
+			return service(ctx.Container).RestoreReservationItems(lctx, reservationIDs)
 		})
 	})
