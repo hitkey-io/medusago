@@ -340,7 +340,9 @@ func (s *S3FileService) GetPresignedUploadURL(ctx context.Context, data filetype
 	if data.ExpiresIn != nil {
 		expiresIn = *data.ExpiresIn
 	}
-	u, err := s.client.presign(ctx, http.MethodPut, s.config.bucket, key, params, expiresIn)
+	// a size is signed as the content length: S3 rejects an upload of any
+	// other length
+	u, err := s.client.presignSized(ctx, http.MethodPut, s.config.bucket, key, params, expiresIn, data.Size)
 	if err != nil {
 		return filetypes.ProviderFileResultDTO{}, err
 	}

@@ -189,25 +189,38 @@ func (c *s3Client) signature(creds awsCredentials, t time.Time, canonicalRequest
 // presign mirrors getSignedUrl: the x-amz-* headers of the command are
 // hoisted into the query, only host is signed and the payload is unsigned.
 func (c *s3Client) presign(ctx context.Context, method, bucket, key string, params []queryParam, expiresIn int) (string, error) {
+	return c.presignSized(ctx, method, bucket, key, params, expiresIn, nil)
+}
+
+// presignSized is presign with an optional content length: when set it is
+// signed as the content-length header, so S3 rejects a request whose body is
+// of any other length.
+func (c *s3Client) presignSized(ctx context.Context, method, bucket, key string, params []queryParam, expiresIn int, contentLength *int64) (string, error) {
 	creds, err := c.credentials.retrieve(ctx)
 	if err != nil {
 		return "", err
 	}
 	t := c.now().UTC()
 	u := c.objectURL(bucket, key)
+	signedHeaders, canonicalHeaders := "host", "host:"+u.Host+"\n"
+	if contentLength != nil {
+		// headers are sorted by name: content-length comes before host
+		signedHeaders = "content-length;host"
+		canonicalHeaders = "content-length:" + strconv.FormatInt(*contentLength, 10) + "\n" + canonicalHeaders
+	}
 	all := append([]queryParam{
 		{"X-Amz-Algorithm", sigV4Algorithm},
 		{"X-Amz-Content-Sha256", unsignedPayload},
 		{"X-Amz-Credential", fmt.Sprintf("%s/%s/%s/s3/aws4_request", creds.AccessKeyID, t.Format("20060102"), c.region)},
 		{"X-Amz-Date", t.Format("20060102T150405Z")},
 		{"X-Amz-Expires", strconv.Itoa(expiresIn)},
-		{"X-Amz-SignedHeaders", "host"},
+		{"X-Amz-SignedHeaders", signedHeaders},
 	}, params...)
 	if creds.SessionToken != "" {
 		all = append(all, queryParam{"X-Amz-Security-Token", creds.SessionToken})
 	}
 	cq := canonicalQuery(all)
-	canonical := strings.Join([]string{method, u.EscapedPath(), cq, "host:" + u.Host + "\n", "host", unsignedPayload}, "\n")
+	canonical := strings.Join([]string{method, u.EscapedPath(), cq, canonicalHeaders, signedHeaders, unsignedPayload}, "\n")
 	sig := c.signature(creds, t, canonical)
 	u.RawQuery = canonicalQuery(append(all, queryParam{"X-Amz-Signature", sig}))
 	return u.String(), nil

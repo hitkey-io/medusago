@@ -30,6 +30,9 @@ type ProviderGetPresignedUploadUrlDTO struct {
 	// ExpiresIn is the validity of the URL in seconds (nil = provider
 	// default).
 	ExpiresIn *int
+	// Size is the exact size of the file to be uploaded, in bytes. A
+	// provider that supports it only accepts an upload of this size.
+	Size *int64
 }
 
 // ProviderUploadStreamDTO mirrors ProviderUploadStreamDTO.
