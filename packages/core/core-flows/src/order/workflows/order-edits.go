@@ -523,7 +523,7 @@ var CancelBeginOrderEditWorkflow = composer.CreateWorkflow("cancel-begin-order-e
 		shippingToRemove := []any{}
 		for _, a := range recs(g(orderChange, "actions")) {
 			if g(a, "action") == "SHIPPING_ADD" {
-				shippingToRemove = append(shippingToRemove, g(a, "id"))
+				shippingToRemove = append(shippingToRemove, g(a, "reference_id"))
 			}
 		}
 		ev := dal.NewRecord()

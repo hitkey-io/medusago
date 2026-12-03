@@ -765,11 +765,11 @@ var CancelReturnRequestWorkflow = composer.CreateWorkflow("cancel-return-request
 		if _, err := cancelRequestReturnValidationStep.Run(e, changeValidationInput{order, orderReturn, orderChange}); err != nil {
 			return nil, err
 		}
-		// Upstream passes the SHIPPING_ADD action ids (not the shipping method ids).
+		// The SHIPPING_ADD actions reference the shipping methods to remove.
 		shippingToRemove := []any{}
 		for _, a := range recs(g(orderChange, "actions")) {
 			if g(a, "action") == "SHIPPING_ADD" {
-				shippingToRemove = append(shippingToRemove, g(a, "id"))
+				shippingToRemove = append(shippingToRemove, g(a, "reference_id"))
 			}
 		}
 		return nil, composer.Parallelize(
